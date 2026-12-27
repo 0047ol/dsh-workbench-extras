@@ -1,0 +1,6 @@
+{
+  "name":"@local/sidebar-pin-memory","version":"1.0.0","private":true,"type":"module",
+  "description":"记住当前浏览器的左侧栏固定和取消固定选择。",
+  "exports":{".":"./index.js","./client":"./client.js","./locale/*.json":"./locale/*.json"},
+  "dsh":{"bundle":{"patch":"./cordis.patch.yml"},"client":{"platform":"web","immediately":true,"inject":["@deepseek-ai/dsh-client-ui-sidebar"]}}
+}

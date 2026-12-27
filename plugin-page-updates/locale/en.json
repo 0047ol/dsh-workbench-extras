@@ -1,0 +1,1 @@
+{"meta":{"title":"Plugin update checks","description":"Open Plugins → Installed to check eligible registry plugins in sequence. Uses native indicators and reuses successful checks for 15 minutes. Skips local, Git and official packages. Never installs updates."}}

@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+  <defs><linearGradient id="plugin-page-check" x1="9" y1="8" x2="27" y2="28" gradientUnits="userSpaceOnUse"><stop stop-color="#54BBEC"/><stop offset="1" stop-color="#406BCC"/></linearGradient></defs>
+  <path d="M26.5 13A10 10 0 1 0 28 18M26.5 8v5.5H21M13.5 18l3.2 3.2 6-6" stroke="url(#plugin-page-check)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

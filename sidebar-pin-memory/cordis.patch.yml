@@ -1,0 +1,3 @@
+- insert:
+    - id: sidebar-pin-memory
+      name: '@local/sidebar-pin-memory'

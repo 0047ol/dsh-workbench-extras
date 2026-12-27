@@ -1,0 +1,4 @@
+- insert:
+    - id: local-plugin-page-updates
+      name: '@local/plugin-page-updates'
+      config: {}
