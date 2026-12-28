@@ -1,6 +1,6 @@
 # DSH Workbench Extras
 
-Three independent client-side examples for DeepSeek Harness Web **0.3.0-rc.4**. Not an official distribution. No npm install, build step, provider configuration or API key required. AI-assisted implementation; review it before use.
+Four independent client-side examples for DeepSeek Harness Web **0.3.0-rc.4**. Not an official distribution. No npm install, build step, provider configuration or API key required. AI-assisted implementation; review it before use.
 
 ## 界面增强 · [compact-workbench](./compact-workbench)
 
@@ -20,16 +20,20 @@ Three independent client-side examples for DeepSeek Harness Web **0.3.0-rc.4**. 
 
 验收：从会话打开已安装列表，不要点击详情。查看版本查询是否串行完成，离开再立即返回，核实已成功的检查没有重发。相关讨论：[插件更新](https://github.com/deepseek-ai/deepseek-harness/discussions/14522)。
 
+## 隐藏卡顿采样浮钮 · [hide-stall-launcher](./hide-stall-launcher)
+
+只隐藏实验性开发工具的悬浮入口，不关闭采样或清空记录。禁用该扩展即可恢复。此子目录采用 MIT 许可。
+
 ## 试用与移除 / Try locally
 
-从源码检出本项目，在独立测试 profile 的插件管理器中以本地目录添加需要的子目录（不是仓库根目录），按需启用。三个目录可以独立使用，勿重复安装同名插件。移除时先在插件管理器停用并移除，再清理本地检出。`private: true` 防止误发 npm，不影响阅读源码。
+从源码检出本项目，在独立测试 profile 的插件管理器中以本地目录添加需要的子目录（不是仓库根目录），按需启用。四个目录可以独立使用，勿重复安装同名插件。移除时先在插件管理器停用并移除，再清理本地检出。`private: true` 防止误发 npm，不影响阅读源码。
 
 These examples use version-specific internal slot, store and navigation structures. They do not patch the DSH installation. Re-check compatibility before upgrading; use a disposable profile first. The sidebar example stores unpinned IDs per browser origin; the update example reuses the host's registry checks, not a separate updater.
 
 ### Offline tests
 
 ```sh
-node --test compact-workbench/check.test.js sidebar-pin-memory/check.test.js plugin-page-updates/check.test.js
+node --test hide-stall-launcher/check.test.js compact-workbench/check.test.js sidebar-pin-memory/check.test.js plugin-page-updates/check.test.js
 ```
 
 These are isolated store/loader tests, not a replacement for the browser checks above.

@@ -1,0 +1,3 @@
+- insert:
+    - id: local-hide-stall-launcher
+      name: '@local/hide-stall-launcher'

@@ -1,0 +1,38 @@
+{
+  "name": "@local/hide-stall-launcher",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "仅隐藏右下角卡顿采样按钮，不改变采样和统计。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "locale",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
+    }
+  },
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test check.test.js"
+  }
+}
