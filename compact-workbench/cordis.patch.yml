@@ -1,0 +1,3 @@
+- insert:
+    - id: local-compact-workbench
+      name: '@local/compact-workbench'

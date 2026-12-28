@@ -1,0 +1,8 @@
+{
+  "name":"@local/compact-workbench","version":"1.0.0","private":true,"type":"module",
+  "license":"MIT","scripts":{"test":"node --test check.test.js"},
+  "files":["index.js","client.js","locale","cordis.patch.yml","README.md","LICENSE"],
+  "description":"界面增强：工作区多置顶、精简目标与时间线、回到底部按钮位置。",
+  "exports":{".":"./index.js","./client":"./client.js","./locale/*.json":"./locale/*.json"},
+  "dsh":{"bundle":{"patch":"./cordis.patch.yml"},"client":{"platform":"web","immediately":true,"inject":["@deepseek-ai/dsh-client-ui-layout","@deepseek-ai/dsh-client-ui-primitives","@deepseek-ai/dsh-client-ui-conversation","@deepseek-ai/dsh-client-ui-settings"]}}
+}
