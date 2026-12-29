@@ -1,10 +1,10 @@
 # DSH Workbench Extras
 
-Four independent client-side examples for DeepSeek Harness Web **0.3.0-rc.4**. Not an official distribution. No npm install, build step, provider configuration or API key required. AI-assisted implementation; review it before use.
+Four independent examples for DeepSeek Harness Web **0.3.0-rc.4**. Not an official distribution. No npm install, build step, provider configuration or API key required. AI-assisted implementation; review it before use. Three are client-only; `compact-workbench` also includes a small optional Web host hook for its Chinese boot surface and two startup images.
 
 ## 界面增强 · [compact-workbench](./compact-workbench)
 
-工作区多置顶、目标与时间线折叠卡、回到底部按钮拖动与位置偏好。只影响当前浏览器显示，不修改任务执行或服务端排序。此子目录采用 MIT 许可。
+工作区多置顶、分支创建提示、任务排序、精简目标与时间线、回到底部按钮位置与拖动、目录选择器底栏；手机页头/键盘态、额度日期筛选、编辑时隐藏 composer；宿主中文启动界面、恢复遮罩和 428×926@3x 明暗启动图。只影响当前浏览器显示，不修改任务执行或服务端排序。此子目录采用 MIT 许可。
 
 ## 侧栏固定记忆 · [sidebar-pin-memory](./sidebar-pin-memory)
 
@@ -26,7 +26,7 @@ Four independent client-side examples for DeepSeek Harness Web **0.3.0-rc.4**. N
 
 ## 试用与移除 / Try locally
 
-从源码检出本项目，在独立测试 profile 的插件管理器中以本地目录添加需要的子目录（不是仓库根目录），按需启用。四个目录可以独立使用，勿重复安装同名插件。移除时先在插件管理器停用并移除，再清理本地检出。`private: true` 防止误发 npm，不影响阅读源码。
+从源码检出本项目，在独立测试 profile 的插件管理器中以本地目录添加需要的子目录（不是仓库根目录），按需启用。四个目录可以独立使用，勿重复安装同名插件。移除时先在插件管理器停用并移除，再清理本地检出。`private: true` 防止误发 npm，不影响阅读源码。`compact-workbench` 的 `index.js` 是可选 Web 宿主半，只挂载 `tapIndex` 与两个同源精确 PNG 路由，不修改安装目录。
 
 These examples use version-specific internal slot, store and navigation structures. They do not patch the DSH installation. Re-check compatibility before upgrading; use a disposable profile first. The sidebar example stores unpinned IDs per browser origin; the update example reuses the host's registry checks, not a separate updater.
 
