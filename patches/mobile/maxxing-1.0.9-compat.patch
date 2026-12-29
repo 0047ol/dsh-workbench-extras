@@ -1,0 +1,1468 @@
+diff --git a/package.json b/package.json
+index d7e9ee8..219a14b 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "dsh-mobile-maxxing",
+-  "version": "1.0.9",
++  "version": "1.0.9-fixc.1",
+   "type": "module",
+   "license": "MIT",
+   "description": "DSH Web GUI をインストール可能なアプリにし、スマホ/タブレット向けUX・通知・小物をまとめて改善する統合プラグイン",
+diff --git a/packages/dsh-mobile-maxxing/client.js b/packages/dsh-mobile-maxxing/client.js
+index 45b999f..b4fb4a4 100644
+--- a/packages/dsh-mobile-maxxing/client.js
++++ b/packages/dsh-mobile-maxxing/client.js
+@@ -5011,8 +5011,14 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+     // dock() moves a pane's existing tabs; never close or stop their resources.
+     function dockLegacyFloatingTabs() {
+       if (!phone()) return;
+-      const sidebar = optionalService("sidebarRight");
+-      if (typeof sidebar?.dock !== "function") return;
++      let sidebar = null;
++      try {
++        sidebar = optionalService("sidebarRight");
++        if (typeof sidebar?.dock !== "function") return;
++      } catch (error) {
++        /* optional service unavailable in this DSH release */
++        return;
++      }
+       const current = shownSessionId();
+       if (!current) return;
+       for (const pane of document.querySelectorAll("[data-dockkit-float]")) {
+@@ -6582,12 +6588,24 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+     /** Follow the projections the header chips mirror: Session list, jobs, status. */
+     function watchActivitySources() {
+       if (!phone()) return;
+-      const sessions = sessionsService();
+-      watchActivitySource("list", sessions?.list ?? null);
+-      const jobs = optionalService("jobs");
+-      watchActivitySource("jobs", jobs?.state ?? null);
+-      const uiSession = optionalService("uiSession");
+-      watchActivitySource("status", uiSession?.sessionStatus ?? null);
++      try {
++        const sessions = sessionsService();
++        watchActivitySource("list", sessions?.list ?? null);
++      } catch (error) {
++        /* optional service unavailable in this DSH release */
++      }
++      try {
++        const jobs = optionalService("jobs");
++        watchActivitySource("jobs", jobs?.state ?? null);
++      } catch (error) {
++        /* jobs.state is an injected member in newer DSH releases */
++      }
++      try {
++        const uiSession = optionalService("uiSession");
++        watchActivitySource("status", uiSession?.sessionStatus ?? null);
++      } catch (error) {
++        /* uiSession.sessionStatus is an injected service in newer DSH releases */
++      }
+     }
+ 
+     function stopActivityPoll() {
+@@ -8052,27 +8070,16 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+       if (root !== null) {
+         if (onPhone) {
+           writeOwnedAttribute(root, "data-rdsh-frame", "");
+-          // The app switches these columns to auto-placement while its sidebar is
+-          // open. Our drawer takes that column out of flow, so auto-placement
+-          // shifts everything one column left: the chat lands on the 0px column
+-          // and the empty right column fills the screen. Pin them instead.
+-          for (const child of root.children) {
+-            const cls = typeof child.className === "string" ? child.className : "";
+-            if (cls.includes("_centerCol")) writeOwnedAttribute(child, "data-rdsh-center-col", "");
+-            else if (cls.includes("_rightbarCol")) writeOwnedAttribute(child, "data-rdsh-rightbar-col", "");
+-          }
+-          const sidebar = document.querySelector('[data-slot="sidebar"]');
+-          if (sidebar && sidebar.parentElement) writeOwnedAttribute(sidebar.parentElement, "data-rdsh-sidebar", "");
++          // Compatibility build: the native sidebar/drawer is left in charge.
++          // No custom column pinning or sidebar takeover markers are written.
+         } else {
+           for (const attribute of ["data-rdsh-frame", "data-rdsh-center-col", "data-rdsh-rightbar-col", "data-rdsh-sidebar", "data-rdsh-drawer"]) {
+             clearOwnedAttribute(attribute);
+           }
+         }
+       }
+-      // #134: written outside the frame branch, because a route that replaces
+-      // the frame is exactly when the marker went stale. Run fit after updating
+-      // data-rdsh-drawer so opening/closing the drawer settles viewport pin immediately.
+-      syncDrawerMarker(root);
++      // Compatibility build: the custom drawer marker is not maintained; the
++      // upstream sidebar toggle owns open/closed state.
+       fitVisualViewportPass();
+       // #131: the chat's own session is what a reload restores; the composer
+       // slot is not always mounted, so this pass is the reliable writer.
+@@ -8621,29 +8628,10 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+ 
+     /** Wrap only the public conversation sink; leave the original Session object untouched. */
+     function installConversationMarking(conversation) {
+-      if (conversation === null || typeof conversation !== "object" || typeof conversation.sendSession !== "function") return () => {};
+-      const original = conversation.sendSession;
+-      const hadOwn = Object.hasOwn(conversation, "sendSession");
+-      const wrapped = function (session, ...args) {
+-        if ((!phone() && !notifyDeviceTurns()) || session === null || typeof session !== "object") return original.call(this, session, ...args);
+-        const scoped = new Proxy(session, {
+-          get(target, property) {
+-            const value = Reflect.get(target, property, target);
+-            if (property === "prompt" && typeof value === "function") return async (...promptArgs) => {
+-              await markMobileSession(target.sessionId, promptArgs[3]);
+-              return value.apply(target, promptArgs);
+-            };
+-            return typeof value === "function" ? value.bind(target) : value;
+-          },
+-        });
+-        return original.call(this, scoped, ...args);
+-      };
+-      conversation.sendSession = wrapped;
+-      return () => {
+-        if (conversation.sendSession !== wrapped) return;
+-        if (hadOwn) conversation.sendSession = original;
+-        else delete conversation.sendSession;
+-      };
++      // Compatibility build: Web Push is disabled, so there is nothing to mark.
++      // Do not wrap the upstream conversation sink at all.
++      void conversation;
++      return () => {};
+     }
+ 
+     let notificationTotal = 0;
+@@ -10483,27 +10471,10 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+       setTimeout(() => urlApi.revokeObjectURL?.(url), 60000);
+     }
+ 
+-    /** The host's streamed download for this file (see lib/mobile-ux.js). */
+-    function presentedDownloadUrl(info) {
+-      const relative = `api/rdsh-mobile-ux/download?sessionId=${encodeURIComponent(info.sessionId)}&path=${encodeURIComponent(info.path)}`;
+-      return typeof appUrl === "function" ? appUrl(relative) : `/${relative}`;
+-    }
+-
+-    /**
+-     * Download through the host route: a real HTTP download in the same
+-     * tap, so the browser's own download handling (and its user-gesture
+-     * rules) applies instead of a blob created after an async read.
+-     */
+-    function presentedDownloadViaEndpoint(info, quiet = false) {
+-      const anchor = document.createElement("a");
+-      anchor.href = presentedDownloadUrl(info);
+-      anchor.download = info.name;
+-      anchor.rel = "noopener";
+-      document.body.append(anchor);
+-      anchor.click?.();
+-      anchor.remove();
+-      if (!quiet) notify(t("presented.downloadStarted"));
+-    }
++    // Compatibility build: the plugin download endpoint is gone. Downloads
++    // fall back to the browser's native save path from bytes read through the
++    // session's own workspace-files authority, or to DSH's native file actions
++    // (which this plugin does not intercept).
+ 
+     /** One menu's prefetched bytes, keyed by the card it belongs to. */
+     function presentedPrefetchKey(info) {
+@@ -10545,83 +10516,43 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+      */
+     async function sharePresentedFile(info) {
+       const entry = takePresentedPrefetch(info);
+-      if (entry === null || entry.blob === null) {
+-        await downloadPresentedFile(info, true);
+-        return;
+-      }
++      let blob = entry?.blob ?? null;
+       try {
+-        await navigator.share({ files: [new File([entry.blob], info.name, { type: entry.blob.type })] });
+-        return;
+-      } catch (error) {
+-        if (error?.name === "AbortError") return;
+-        console.warn("[rdsh-mobile-ux] presented share failed", error);
+-      }
+-      try {
+-        if (info.sessionId !== "") {
+-          presentedDownloadViaEndpoint(info, true);
+-          notify(t("presented.shareFailed"));
+-        } else {
+-          presentedSaveBlob(entry.blob, info.name);
+-          notify(t("presented.downloadStarted"));
+-        }
+-      } catch {
+-        notify(t("presented.downloadFailed"));
+-      }
+-    }
+-
+-    async function downloadPresentedFile(info, share = false) {
+-      // A plain download needs no bytes in hand: let the host stream it.
+-      if (!share && info.sessionId !== "") {
+-        presentedDownloadViaEndpoint(info);
+-        return;
+-      }
+-      let blob = null;
+-      try {
+-        blob = await presentedFileBlob(info);
+-      } catch (error) {
+-        // Share has a second route (the host's own download) and keeps going;
+-        // a plain download has none.
+-        console.warn("[rdsh-mobile-ux] presented read failed", error);
+-        if (!share) {
+-          notify(t("presented.downloadFailed"));
+-          return;
+-        }
+-      }
+-      if (share) {
++        if (blob === null) blob = await presentedFileBlob(info);
+         if (blob !== null && presentedCanShareFiles(info) && typeof File === "function") {
+           try {
+             await navigator.share({ files: [new File([blob], info.name, { type: blob.type })] });
+             return;
+           } catch (error) {
+             // Closing the share sheet is the user's choice, not a failure.
+-            // Anything else (lost user activation on a slow read, an OS
+-            // refusal) falls back to the host's download below.
+             if (error?.name === "AbortError") return;
+             console.warn("[rdsh-mobile-ux] presented share failed", error);
+           }
+         }
+-        try {
+-          if (info.sessionId !== "") {
+-            presentedDownloadViaEndpoint(info, true);
+-            notify(t("presented.shareFailed"));
+-          } else if (blob !== null) {
+-            presentedSaveBlob(blob, info.name);
+-            notify(t("presented.downloadStarted"));
+-          } else {
+-            notify(t("presented.downloadFailed"));
+-          }
+-        } catch {
++        // Compatibility build: no plugin download route; fall back to the
++        // browser's native download from the bytes we already read.
++        if (blob !== null) {
++          presentedSaveBlob(blob, info.name);
++          notify(t("presented.downloadStarted"));
++        } else {
+           notify(t("presented.downloadFailed"));
+         }
+-        return;
++      } catch (error) {
++        console.warn("[rdsh-mobile-ux] presented read failed", error);
++        notify(t("presented.downloadFailed"));
+       }
++    }
++
++    async function downloadPresentedFile(info) {
++      // Compatibility build: no plugin download endpoint. Read through the
++      // session's own workspace-files authority and save natively in the
++      // browser; DSH's own download actions remain untouched.
+       try {
+-        if (info.sessionId !== "") presentedDownloadViaEndpoint(info);
+-        else {
+-          presentedSaveBlob(blob, info.name);
+-          notify(t("presented.downloadStarted"));
+-        }
+-      } catch {
++        const blob = await presentedFileBlob(info);
++        presentedSaveBlob(blob, info.name);
++        notify(t("presented.downloadStarted"));
++      } catch (error) {
++        console.warn("[rdsh-mobile-ux] presented read failed", error);
+         notify(t("presented.downloadFailed"));
+       }
+     }
+@@ -10757,7 +10688,9 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+       menu.setAttribute("aria-label", `${t("presented.menu")}: ${hit.name}`);
+       const items = [];
+       if (hit.sessionId !== "") {
+-        items.push(addPresentedMenuItem(menu, t("presented.download"), () => void downloadPresentedFile(hit)));
++        // Compatibility build: no custom download item / endpoint here. File
++        // downloads stay with DSH's native file actions; the long-press menu
++        // keeps Share (when supported), Preview and Copy path.
+         // Only offer Share where the browser can actually share files;
+         // elsewhere the item would silently turn into a download.
+         if (presentedCanShareFiles(hit)) {
+@@ -11897,6 +11830,28 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+       // second break and desynchronises the editor state.
+     }
+ 
++    /**
++     * Whether another installed mobile plugin already owns composer Enter.
++     *
++     * A = gmugu (dsh-web-mobile-fix) inserts a style tag
++     * `style[data-plugin="dsh-web-mobile-fix"]`; B = adapt
++     * (dsh-mobile-adapt) sets the `__dshPhoneAdapt__` global and the
++     * `dsh-mobile-adapt-style` style. Both attach their own capture listeners
++     * (`document` keydown). C listens on `window` capture, which runs first,
++     * so C must yield when either is present instead of stacking a third
++     * interceptor on top of theirs.
++     */
++    function otherMobileEnterOwner() {
++      try {
++        if (globalThis.__dshPhoneAdapt__) return true;
++        if (document.getElementById("dsh-mobile-adapt-style") !== null) return true;
++        if (document.querySelector('style[data-plugin="dsh-web-mobile-fix"]') !== null) return true;
++      } catch (error) {
++        /* no DOM / no other plugin: keep C's own behaviour */
++      }
++      return false;
++    }
++
+     function onKeyDownCapture(event) {
+       if (phone() && event.key === "Tab") {
+         tabFocusPending = true;
+@@ -11927,6 +11882,9 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+       // While a menu is open, Enter selects its highlighted row.
+       if (openPopup() !== null) return;
+       if (!finger) return;
++      // A/B own the mobile composer Enter key. Yield so only one plugin
++      // handles it; with neither present C keeps its newline-by-default mode.
++      if (otherMobileEnterOwner()) return;
+       if (state.enterToSend) {
+         closeKeyboardAfterSend();
+         return;
+@@ -13354,6 +13312,27 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+       document.querySelector(".rdsh-frame-backdrop")?.remove();
+     }
+ 
++    /** Snapshot an anchor's viewport rect while its menu is still mounted. */
++    function frameAnchorRect(value) {
++      if (value === null || value === undefined) return null;
++      if (typeof value.getBoundingClientRect === "function") {
++        const rect = value.getBoundingClientRect();
++        return {
++          left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
++          width: rect.width, height: rect.height,
++        };
++      }
++      if (Number.isFinite(value.left) && Number.isFinite(value.top)
++        && Number.isFinite(value.right) && Number.isFinite(value.bottom)) {
++        return {
++          left: value.left, top: value.top, right: value.right, bottom: value.bottom,
++          width: Number.isFinite(value.width) ? value.width : value.right - value.left,
++          height: Number.isFinite(value.height) ? value.height : value.bottom - value.top,
++        };
++      }
++      return null;
++    }
++
+     // ---------------------------------------------------------------------
+     // Folder colour frame: this shell has no workspace-menu slot, so the one
+     // portal opened by a folder's "..." button is claimed structurally
+@@ -13447,7 +13426,10 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+       const state = { menu, button, key, host, root, id };
+       folderMenu = state;
+       const onSelect = (event) => {
+-        const anchorRect = event?.currentTarget?.getBoundingClientRect?.() ?? button.getBoundingClientRect();
++        const current = event?.currentTarget;
++        const anchorRect = frameAnchorRect(
++          current instanceof Element && current.getBoundingClientRect().width > 0 ? current : button,
++        );
+         clearFolderMenu();
+         // The native Menu closes on the document Escape it already listens for.
+         try {
+@@ -13530,9 +13512,33 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+       const rect = pop.getBoundingClientRect();
+       const width = rect.width;
+       const height = rect.height;
+-      const anchorRect = anchor instanceof Element ? anchor.getBoundingClientRect() : (anchor ?? null);
+-      const left = anchorRect === null ? 16 : Math.max(8, Math.min(anchorRect.right - width, window.innerWidth - width - 8));
+-      const top = anchorRect === null ? window.innerHeight - height - 24 : Math.max(8, Math.min(anchorRect.bottom + 8, window.innerHeight - height - 24));
++      const anchorRect = frameAnchorRect(anchor);
++      // Clamp to the visual viewport (keyboard/zoom safe) plus the measured
++      // safe-area insets, never just layout innerWidth/innerHeight.
++      const viewport = window.visualViewport;
++      const offsetLeft = viewport && Number.isFinite(viewport.offsetLeft) ? viewport.offsetLeft : 0;
++      const offsetTop = viewport && Number.isFinite(viewport.offsetTop) ? viewport.offsetTop : 0;
++      const viewWidth = viewport && Number.isFinite(viewport.width) ? viewport.width : window.innerWidth;
++      const viewHeight = viewport && Number.isFinite(viewport.height) ? viewport.height : window.innerHeight;
++      const gutter = 8;
++      const minLeft = offsetLeft + Math.max(gutter, safeInset("left"));
++      const maxLeft = offsetLeft + viewWidth - Math.max(gutter, safeInset("right")) - width;
++      const minTop = offsetTop + Math.max(gutter, safeInset("top"));
++      const maxTop = offsetTop + viewHeight - Math.max(gutter, safeInset("bottom")) - height;
++      const clamp = (value, min, max) => Math.max(min, Math.min(value, Math.max(min, max)));
++      let left;
++      let top;
++      if (anchorRect === null) {
++        left = clamp(offsetLeft + (viewWidth - width) / 2, minLeft, maxLeft);
++        top = clamp(maxTop, minTop, maxTop);
++      } else {
++        left = clamp(anchorRect.right - width, minLeft, maxLeft);
++        const below = anchorRect.bottom + 8;
++        const above = anchorRect.top - 8 - height;
++        if (below <= maxTop) top = clamp(below, minTop, maxTop);
++        else if (above >= minTop) top = clamp(above, minTop, maxTop);
++        else top = clamp(below, minTop, maxTop);
++      }
+       pop.style.left = `${Math.round(left)}px`;
+       pop.style.top = `${Math.round(top)}px`;
+       const backdrop = document.createElement("div");
+@@ -13563,7 +13569,16 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+       return h(MenuItemButton, {
+         icon: frameIcon(),
+         onSelect: (event) => {
+-          const anchorRect = event?.currentTarget?.getBoundingClientRect?.() ?? null;
++          // Capture the real menu row while it is still mounted; the menu is
++          // destroyed by setMenuOpen(false) before showFramePalette runs.
++          const current = event?.currentTarget;
++          let anchor = current instanceof Element && current.getBoundingClientRect().width > 0 ? current : null;
++          if (anchor === null) {
++            const label = t("frame.menu");
++            anchor = [...document.querySelectorAll('[role="menuitem"], [role="menu"] button')]
++              .find((node) => (node.innerText || "").trim() === label) ?? null;
++          }
++          const anchorRect = frameAnchorRect(anchor);
+           if (typeof setMenuOpen === "function") setMenuOpen(false);
+           setTimeout(() => showFramePalette(sessionId, anchorRect), 0);
+         },
+@@ -14048,6 +14063,8 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+      */
+     let pushOriginNoted = false;
+     function notePushOrigin() {
++      // Compatibility build: Web Push is disabled; never contact push routes.
++      return;
+       if (pushOriginNoted) return;
+       pushOriginNoted = true;
+       void fetch(`${PUSH_API}/config`, { cache: "no-store" }).catch(() => {});
+@@ -14135,6 +14152,12 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+     }
+ 
+     function enableNotifications() {
++      // Compatibility build: Web Push (permission, subscription and host
++      // registration) is intentionally disabled.
++      return Promise.reject(new Error(t("notify.unsupported")));
++    }
++
++    function enableNotificationsLegacyUnused() {
+       if (pushEnablePromise !== null) return pushEnablePromise;
+       const generation = ++pushEnableGeneration;
+       pushEnablePromise = (async () => {
+@@ -14173,6 +14196,11 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+ 
+     /** Retry on launch, reconnect and return to the visible app. */
+     function syncPushSubscription() {
++      // Compatibility build: no automatic re-subscribe on launch/foreground.
++      return Promise.resolve();
++    }
++
++    function syncPushSubscriptionLegacyUnused() {
+       if (pushSyncTask !== null) return pushSyncTask;
+       pushSyncTask = (async () => {
+         if (typeof Notification === "undefined" || Notification.permission !== "granted" || pushEnabled() === false) return;
+@@ -14205,6 +14233,11 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+     }
+ 
+     async function disableNotifications() {
++      // Compatibility build: Web Push is disabled; nothing to unsubscribe.
++      return;
++    }
++
++    async function disableNotificationsLegacyUnused() {
+       ++pushEnableGeneration;
+       setPushEnabled(false);
+       if (pushEnableWork !== null) { try { await pushEnableWork; } catch { /* still remove the browser subscription */ } }
+@@ -14233,6 +14266,11 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+     }
+ 
+     async function sendTestNotification() {
++      // Compatibility build: Web Push test delivery is disabled.
++      throw new Error(t("notify.unsupported"));
++    }
++
++    async function sendTestNotificationLegacyUnused() {
+       // A visible page draws the banner itself. The host's `/push/test` sends
+       // a real Web Push, and the service worker has to show every push it
+       // receives (WebKit revokes a subscription after silent pushes), so a
+@@ -14323,6 +14361,8 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+      * that was just backgrounded from suppressing its own OS notification.
+      */
+     async function acknowledgeLocalNotice({ sessionId, kind }) {
++      // Compatibility build: Web Push is disabled; no push acknowledgement.
++      return;
+       // `booted` is false once the mobile half is torn down (HMR, page teardown):
+       // the banner is unmounted, so acknowledging would suppress a push for
+       // something nobody can see.
+@@ -15242,35 +15282,7 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+           "div",
+           { className: "rdsh-mux-card" },
+           h("h3", { className: "rdsh-mux-title" }, t("mobile.notifications")),
+-          h("p", { className: "rdsh-mux-note", role: "status" }, t(!s.notifications.supported ? "mobile.unsupported" : s.notifications.permission === "granted" && s.notifications.subscribed ? "mobile.enabled" : "mobile.disabled")),
+-          // #15: on a desktop this card must not describe a layout it is not
+-          // running, and the layout row is a phone/window fact. The
+-          // notification controls below stay: they are useful everywhere.
+-          h(
+-            "div",
+-            { className: "rdsh-mux-actions" },
+-            h("button", {
+-              type: "button",
+-              className: "rdsh-mux-primary",
+-              disabled: busy || !s.notifications.supported,
+-              onClick: () => run(enableNotifications, t("mux.message.enabled")),
+-            }, s.notifications.permission === "granted" ? t("mux.action.reRegister") : t("mux.action.enable")),
+-            h("button", {
+-              type: "button",
+-              disabled: busy || s.notifications.permission !== "granted",
+-              onClick: () => run(sendTestNotification, t("mux.message.testSent")),
+-            }, t("mux.action.test")),
+-            s.notifications.permission === "granted"
+-              ? h("button", {
+-                type: "button",
+-                disabled: busy,
+-                onClick: () => run(disableNotifications, t("mux.message.disabled")),
+-              }, t("mux.action.disable"))
+-              : null,
+-          ),
+-          s.notifications.permission === "denied"
+-            ? h("p", { className: "rdsh-mux-note" }, t("mux.note.blocked"))
+-            : null,
++          h("p", { className: "rdsh-mux-note", role: "status" }, t("mobile.pushDisabled")),
+           h("h4", { className: "rdsh-mux-subtitle" }, t("mux.sound.title")),
+           h("p", { className: "rdsh-mux-note" }, t("mobile.soundScope")),
+           h(
+@@ -15471,12 +15483,10 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+       );
+     }
+ 
+-    function LiveSpeed({ sessionId }) {
+-      // The label belongs to the mobile surface, not to a window width: it
+-      // appears whenever this device runs the mobile UI, at any viewport size.
+-      const store = useStore();
+-      const phone = store.phone;
+-      const [speed, setSpeed] = useState(null);
++    function SessionTracker({ sessionId }) {
++      // Compatibility build: the live-speed readout and its plugin route were
++      // removed. Keep only the session identity tracking the mobile UI uses
++      // for decorations and back/session restoration.
+       useEffect(() => {
+         allowFocusElement = null;
+         currentSessionId = typeof sessionId === "string" && sessionId !== "" ? sessionId : null;
+@@ -15484,50 +15494,7 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+           if (currentSessionId === sessionId) currentSessionId = null;
+         };
+       }, [sessionId]);
+-      useEffect(() => {
+-        if (!sessionId || !phone) {
+-          setSpeed(null);
+-          return undefined;
+-        }
+-        let active = true;
+-        let lastTps = 0;
+-        const update = async () => {
+-          try {
+-            const response = await fetch(appUrl(`api/rdsh-mobile-ux/live-speed?sessionId=${encodeURIComponent(sessionId)}`), { cache: "no-store" });
+-            if (!response.ok) {
+-              lastTps = 0;
+-              if (active) setSpeed(null);
+-              return;
+-            }
+-            const data = await response.json();
+-            lastTps = Number.isFinite(data?.tps) && data.tps > 0 ? data.tps : 0;
+-            if (active) setSpeed(lastTps > 0 ? Math.round(lastTps) : null);
+-          } catch {
+-            lastTps = 0;
+-            if (active) setSpeed(null);
+-          }
+-        };
+-        // Poll at the display cadence only while tokens are actually flowing.
+-        // An idle session used to ask every 500ms around the clock (7,200
+-        // requests an hour); the speed is unknown until the next turn anyway.
+-        let timer = 0;
+-        const loop = async () => {
+-          await update();
+-          if (!active) return;
+-          timer = window.setTimeout(loop, lastTps > 0 ? 500 : 5000);
+-        };
+-        void loop();
+-        return () => {
+-          active = false;
+-          window.clearTimeout(timer);
+-        };
+-      }, [sessionId, phone]);
+-      if (!phone || speed === null) return null;
+-      return h("span", {
+-        className: "rdsh-mux-live-speed",
+-        title: t("mux.liveSpeed.title"),
+-        "aria-label": t("mux.liveSpeed.aria", { speed }),
+-      }, `≈ ${speed} tok/s`);
++      return null;
+     }
+ 
+     // ---------------------------------------------------------------------
+@@ -15553,13 +15520,36 @@ html[data-rdsh-device-mode="mobile"] .dsh-mobile-maxxing-install-actions { displ
+   bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--rdsh-safe-bottom, 0px)) + 104px);
+   max-width: calc(100vw - 48px); box-sizing: border-box;
+   padding: 9px 14px; border-radius: 999px;
+-  background: var(--dsw-alias-toast-bg, #353638); color: var(--dsw-alias-toast-label, #f9fafb);
+-  border: .5px solid var(--dsw-alias-border-l3, rgba(255,255,255,.16));
++  background: #ffffff; color: #1f2328;
++  border: .5px solid rgba(15,23,42,.14);
++  box-shadow: 0 8px 24px rgba(15,23,42,.16);
+   font-size: 13px; line-height: 1.4; text-align: center; pointer-events: none;
+   opacity: 0; transform: translateX(-50%) translateY(6px);
+   transition: opacity .16s ease, transform .16s ease;
+ }
+ .rdsh-mux-toast[data-show] { opacity: 1; transform: translateX(-50%); }
++body[data-ds-dark-theme] .rdsh-mux-toast {
++  background: #25262a; color: #f2f4f7;
++  border-color: rgba(255,255,255,.16);
++  box-shadow: 0 10px 28px rgba(0,0,0,.42);
++}
++/* C's own in-page notification banner (identified by its icon). Follow the
++   DSH theme attribute rather than OS colour preference; other Toast
++   instances keep their stock surface. */
++[role="alert"]:has([data-rdsh-notice-icon]) {
++  background: #ffffff !important; color: #1f2328 !important;
++  border: .5px solid rgba(15,23,42,.14) !important;
++  box-shadow: 0 10px 30px rgba(15,23,42,.16) !important;
++}
++[role="alert"]:has([data-rdsh-notice-icon]) [data-rdsh-notice-icon] { color: #2563eb; }
++[role="alert"]:has([data-rdsh-notice-icon]) button { color: #2563eb !important; }
++body[data-ds-dark-theme] [role="alert"]:has([data-rdsh-notice-icon]) {
++  background: #25262a !important; color: #f2f4f7 !important;
++  border-color: rgba(255,255,255,.16) !important;
++  box-shadow: 0 12px 32px rgba(0,0,0,.45) !important;
++}
++body[data-ds-dark-theme] [role="alert"]:has([data-rdsh-notice-icon]) [data-rdsh-notice-icon] { color: #6ea8ff; }
++body[data-ds-dark-theme] [role="alert"]:has([data-rdsh-notice-icon]) button { color: #6ea8ff !important; }
+ 
+ 
+ .rdsh-mux-section { display: flex; flex-direction: column; gap: 12px; color: var(--dsw-alias-label-primary, #f9fafb); }
+@@ -16465,7 +16455,8 @@ html[data-rdsh-anim="none"] [data-rdsh-running] [data-rdsh-session-title]::after
+   }
+ 
+   /* The drawer floats above the chat; the grid never gives it a column. */
+-  [data-rdsh-frame] { grid-template-columns: 0 minmax(0, 1fr) 0 !important; }
++  /* Compatibility build: the native sidebar keeps its own grid column; no
++     custom 0-width drawer column takeover is applied. */
+   /* Pin both columns in every state. The app switches between explicit
+      placement and auto-placement as the sidebar opens and closes, and auto
+      placement shifts everything one column left once our drawer leaves the
+@@ -16473,7 +16464,7 @@ html[data-rdsh-anim="none"] [data-rdsh-running] [data-rdsh-session-title]::after
+      the screen. Pinning only the open state left the closed state broken. */
+   [data-rdsh-frame] [data-rdsh-center-col] { grid-column: 2 !important; }
+   [data-rdsh-frame] [data-rdsh-rightbar-col] { grid-column: 3 !important; }
+-  [data-rdsh-frame][data-rightbar-fullscreen] { grid-template-columns: 0 minmax(0, 1fr) 0 !important; }
++  /* Compatibility build: no fullscreen drawer grid override. */
+   /* #72: mobile at 768px and up is a tablet, not a phone. Upstream already
+      fullscreens below 768px and docks at or above it, so the drawer keeps the
+      first column at 0 while the right track is reserved at the panel's own
+@@ -17463,6 +17454,14 @@ html[data-rdsh-safe-right] #root { box-sizing: border-box; padding-right: env(sa
+ /* iOS 26 standalone native gap: the home indicator is in the unpainted strip
+    below the web view, so an inner bottom safe-area pad only widens the blank. */
+ html[data-rdsh-native-gap][data-rdsh-safe-bottom] #root { padding-bottom: 0 !important; }
++/* kb-check: bottom safe area belongs to the DSH AppFrame, not #root.
++   The #root rule is scoped to :has([data-rdsh-frame]) so the safe-area padding
++   stays enforced until decorateFrame has marked the AppFrame. The frame paints
++   its own background through the bottom strip; flow content still ends at the
++   safe-area edge once, and the native drawer gets its own bottom padding. */
++html[data-rdsh-safe-bottom]:has([data-rdsh-frame]) #root { padding-bottom: 0 !important; }
++html[data-rdsh-safe-bottom]:not([data-rdsh-keyboard]):not([data-rdsh-has-dock]) [data-rdsh-frame] { padding-bottom: env(safe-area-inset-bottom, 0px) !important; }
++html[data-rdsh-safe-bottom]:not([data-rdsh-keyboard]) [data-rdsh-frame] [class*="sidebarCol"] { padding-bottom: env(safe-area-inset-bottom, 0px) !important; }
+ 
+ /* #35: the kebab and its menu. The kebab is only ever created inside the
+    phone query by decoratePreviewTools; the wide desktop has no node. */
+@@ -17632,7 +17631,9 @@ html[data-rdsh-native-gap][data-rdsh-safe-bottom] #root { padding-bottom: 0 !imp
+         // mobile surface. A desktop boot injects neither; a mobile boot
+         // installs them once and a resize never tears them down.
+         if (phone()) {
+-          installDrawer();
++          // Compatibility build: use the upstream (native) sidebar drawer.
++          // The custom floating hamburger and its backdrop are not installed,
++          // so this plugin no longer duplicates gmugu/adapt/dsh-native drawers.
+           // The route-back slot shares the drawer button's corner; created in
+           // the same mobile-only branch so a desktop has no injected node.
+           installRouteBack();
+@@ -17855,7 +17856,8 @@ html[data-rdsh-native-gap][data-rdsh-safe-bottom] #root { padding-bottom: 0 !imp
+         document.addEventListener("dragend", onDragEndCapture, true);
+         document.addEventListener("dblclick", onSessionTitleDoubleClick, true);
+         document.addEventListener("contextmenu", onSessionContextMenu, true);
+-        document.addEventListener("touchstart", onEdgeSwipeStart, { capture: true, passive: false });
++        // Compatibility build: no custom edge-swipe drawer takeover; the
++        // native sidebar control owns opening/closing.
+         document.addEventListener("touchmove", onEdgeSwipeMove, { capture: true, passive: false });
+         document.addEventListener("touchend", onEdgeSwipeEnd, true);
+         document.addEventListener("touchcancel", onEdgeSwipeEnd, true);
+@@ -17863,7 +17865,9 @@ html[data-rdsh-native-gap][data-rdsh-safe-bottom] #root { padding-bottom: 0 !imp
+         document.addEventListener("keydown", deleteSelectedCommandChip, true);
+         document.addEventListener("beforeinput", deleteSelectedCommandChip, true);
+         document.addEventListener("pointerdown", onFocusPointer, true);
+-        document.addEventListener("focusin", onFocusInGuard, true);
++        // Compatibility build: do not blur programmatically focused fields
++        // (including the composer) on mobile. The old "deliberate focus only"
++        // guard broke 390px focus and accessibility/touch-less input paths.
+         document.addEventListener("pointerover", onToggleHintOver, { capture: true, passive: true });
+         document.addEventListener("pointerout", onToggleHintOut, { capture: true, passive: true });
+         document.addEventListener("focusin", onToggleHintFocus, true);
+@@ -18127,7 +18131,6 @@ html[data-rdsh-native-gap][data-rdsh-safe-bottom] #root { padding-bottom: 0 !imp
+         openPresentedMenu,
+         closePresentedMenu,
+         downloadPresentedFile,
+-        presentedDownloadUrl,
+         setPresentedRemote: (remote) => { presentedRemote = remote ?? null; },
+         presentedMenu: () => presentedMenu,
+         filesMenu: () => filesMenu,
+@@ -18227,22 +18230,18 @@ html[data-rdsh-native-gap][data-rdsh-safe-bottom] #root { padding-bottom: 0 !imp
+         }, NotificationWatcher));
+         ctx.slots.inject("conversation.composer.dock", () => ctx.slots.register({
+           name: "conversation.composer.dock",
+-          id: "rdsh-mobile-ux-live-speed",
++          id: "rdsh-mobile-ux-session",
+           order: 2,
+           inject: (sessionId) => ({ sessionId }),
+-        }, LiveSpeed));
++        }, SessionTracker));
+         ctx.slots.inject("settings.section", () => ctx.slots.register({
+           name: "settings.section",
+           id: "mobile-ux",
+           order: -1,
+           label: () => t("tab.mobile"),
+         }, MobileSection));
+-        if (phone()) ctx.slots.inject("settings.section", () => ctx.slots.register({
+-          name: "settings.section",
+-          id: "mobile-update",
+-          order: 0,
+-          label: () => t("tab.update"),
+-        }, globalThis.__RDSH_PWA_UPDATE_SECTION__));
++        // Compatibility build: the self-update settings section is not
++        // registered; the update routes are not mounted on the host either.
+       },
+     };
+     }
+@@ -18256,7 +18255,9 @@ html[data-rdsh-native-gap][data-rdsh-safe-bottom] #root { padding-bottom: 0 !imp
+         // Each part is built and applied behind its own guard: one broken half
+         // must not take the other one down with it.
+         const factories = [
+-          ["pwa", pwaPart],
++          // Compatibility build: the PWA half (service-worker registration,
++          // install prompt, Web Push UI and self-update) is intentionally not
++          // built. Only the mobile UX half is applied.
+           ["mobile-ux", mobilePart],
+         ];
+         for (const [name, factory] of factories) {
+diff --git a/packages/dsh-mobile-maxxing/index.js b/packages/dsh-mobile-maxxing/index.js
+index 8b2378b..494b393 100644
+--- a/packages/dsh-mobile-maxxing/index.js
++++ b/packages/dsh-mobile-maxxing/index.js
+@@ -90,7 +90,7 @@ export const DEFAULTS = {
+ 	backgroundColor: "#151517",
+ 	// Lets iOS use the fixed top-edge element instead of forcing edge-to-edge.
+ 	appleStatusBarStyle: "default",
+-	enableServiceWorker: true,
++	enableServiceWorker: false,
+ 	navigationTimeoutMs: 1500,
+ };
+ 
+@@ -149,7 +149,8 @@ export function normalizeConfig(input) {
+ 		appleStatusBarStyle: /^(?:default|black|black-translucent)$/.test(String(src.appleStatusBarStyle))
+ 			? src.appleStatusBarStyle
+ 			: DEFAULTS.appleStatusBarStyle,
+-		enableServiceWorker: src.enableServiceWorker !== false,
++		// Compatibility build: the service worker is never served or registered.
++		enableServiceWorker: false,
+ 		navigationTimeoutMs: Number.isFinite(timeout) ? Math.min(10000, Math.max(300, Math.round(timeout))) : DEFAULTS.navigationTimeoutMs,
+ 	};
+ }
+@@ -229,7 +230,10 @@ function payloadScript({ copy, probes, lang }, table) {
+ 	if (copy) assignments.push(`globalThis.__RDSH_PWA_COPY__=${scriptJson(table.COPY)}`);
+ 	if (probes) assignments.push(`globalThis.__RDSH_PWA_PROBES__=${scriptJson(table.PROBES)}`);
+ 	if (typeof lang === "string" && lang !== "") assignments.push(`globalThis.__RDSH_PWA_LANG__=${scriptJson(lang)}`);
+-	return assignments.length === 0 ? "" : `<script>${assignments.join(";")}<\/script>`;
++	if (assignments.length === 0) return "";
++	// Compatibility build: only the mobile surface receives the payload. A
++	// desktop document gets no plugin globals beyond the device-mode value.
++	return `<script>if(globalThis.__RDSH_DEVICE_MODE__==="mobile"){${assignments.join(";")}}<\/script>`;
+ }
+ 
+ /** Insert a fragment at the top of `<head>`, or at the top of the document. */
+@@ -529,7 +533,29 @@ export async function fetchLatestRelease(fetcher = fetch) {
+  * @param {object} ctx - plugin context.
+  * @param {object} [config] - profile config for this plugin.
+  */
++/**
++ * Compatibility build for DSH 0.3.0-rc.4.
++ *
++ * Only the index decoration and the compatible mobile-UX host half are
++ * mounted. PWA/service-worker, Web Push, self-update routes and notification
++ * state are intentionally not mounted.
++ */
+ export function apply(ctx, config) {
++	const cfg = normalizeConfig(config);
++	try {
++		applyMobileUx(ctx, config?.mobileUx);
++	} catch (error) {
++		console.error("[dsh-mobile-maxxing] mobile-ux host half failed to mount", error);
++	}
++	ctx.inject(["webServer"], (webCtx) => {
++		const dispose = webCtx.webServer.tapIndex((html) => decorateIndex(html, cfg));
++		return () => {
++			if (typeof dispose === "function") dispose();
++		};
++	});
++}
++
++function applyLegacyUnused(ctx, config) {
+ 	const cfg = normalizeConfig(config);
+ 	// The host halves of what used to be separate plugins. Each declares the
+ 	// services it needs (`inject` in its own module) and mounts its own routes
+diff --git a/packages/dsh-mobile-maxxing/lib/copy.js b/packages/dsh-mobile-maxxing/lib/copy.js
+index b4c1383..0c0b949 100644
+--- a/packages/dsh-mobile-maxxing/lib/copy.js
++++ b/packages/dsh-mobile-maxxing/lib/copy.js
+@@ -72,6 +72,7 @@ export const COPY = {
+ 		"mobile.enabled": "Push notifications: enabled",
+ 		"mobile.disabled": "Push notifications: not enabled",
+ 		"mobile.unsupported": "Push notifications are not supported here",
++		"mobile.pushDisabled": "Notifications and Web Push are disabled in this compatibility build.",
+ 		"mobile.soundScope": "Plays while the app is open.",
+ 
+ 		// --- local display -------------------------------------------------
+@@ -434,6 +435,7 @@ export const COPY = {
+ 		"mobile.enabled": "プッシュ通知：有効",
+ 		"mobile.disabled": "プッシュ通知：無効",
+ 		"mobile.unsupported": "この環境ではプッシュ通知を利用できません",
++		"mobile.pushDisabled": "通知と Web Push はこの互換ビルドでは無効になっています。",
+ 		"mobile.soundScope": "アプリを開いているときに鳴ります。",
+ 
+ 		// --- local display -------------------------------------------------
+@@ -738,6 +740,331 @@ export const COPY = {
+ 		"sw.pushBody": "新しい通知があります",
+ 		"sw.open": "開く",
+ 	},
++	zh: {
++		"manifest.description": "将 DeepSeek Harness 作为应用启动。",
++		"manifest.screenshot.chat": "聊天",
++		"manifest.screenshot.desktop": "桌面视图",
++		"tab.mobile": "移动端",
++		"tab.update": "更新",
++		"update.confirm": "要从该仓库检查更新吗？",
++		"update.no": "否",
++		"update.yes": "是",
++		"update.checking": "正在检查更新…",
++		"update.latest": "已是最新版本",
++		"update.ahead": "当前安装的版本比最新发布版本更新",
++		"update.available": "有可用更新",
++		"update.install": "更新",
++		"update.cancel": "取消",
++		"update.installing": "正在更新…",
++		"update.done": "更新完成",
++		"update.restart": "请关闭并重新打开应用。如果更新未生效，请重启 DSH。",
++		"update.close": "关闭",
++		"update.failed": "检查更新失败",
++		"update.installFailed": "更新失败",
++		"update.release": "版本 {version}",
++		"update.details": "技术详情",
++		"update.row.plugin": "Mobile Maxxing",
++		"update.row.dsh": "DSH",
++		"update.reason.cli-missing": "服务器上找不到 dsh 命令。",
++		"update.hint.cli-missing": "请将 DSH CLI 加入 PATH 后启动，或执行：npm i -g @deepseek-ai/dsh",
++		"update.reason.network": "服务器无法访问 GitHub。",
++		"update.hint.network": "请检查服务器网络或代理设置后重试。",
++		"update.reason.timeout": "安装未在限定时间内完成。",
++		"update.hint.timeout": "连接较慢时可能超时，请重试。",
++		"update.reason.release-missing": "无法下载发布文件。",
++		"update.hint.release-missing": "请稍后重试，或通过命令行安装。",
++		"update.reason.permission": "无法写入配置文件（profile）。",
++		"update.hint.permission": "请检查 DSH 主目录的写入权限。",
++		"update.reason.disk": "磁盘空间不足。",
++		"update.hint.disk": "请释放一些空间后重试。",
++		"update.reason.busy": "已有另一个更新正在进行。",
++		"update.hint.busy": "请等待其完成后重试。",
++		"update.reason.unknown": "安装因错误中止。",
++		"update.hint.unknown": "请重试；若反复失败，请通过命令行更新。",
++		"mobile.other": "其他设置",
++		"mobile.notifications": "通知",
++		"mobile.access": "访问模式",
++		"mobile.accessScope": "适用于此设备上的新会话。",
++		"mobile.enabled": "推送通知：已启用",
++		"mobile.disabled": "推送通知：未启用",
++		"mobile.unsupported": "此处不支持推送通知",
++		"mobile.pushDisabled": "通知和推送在此兼容版本中已禁用。",
++		"mobile.soundScope": "应用打开时播放。",
++		"localDisplay.title": "显示",
++		"localDisplay.desc": "此设备的正文、代码和终端字号，以及仅终端使用的深色配色。这些选择只保存在此浏览器中。",
++		"localDisplay.resetFonts": "将字号重置为默认值",
++		"localDisplay.text": "正文",
++		"localDisplay.code": "代码",
++		"localDisplay.terminal": "终端",
++		"localDisplay.subagent": "子智能体",
++		"localDisplay.terminalDark": "仅终端使用深色",
++		"localDisplay.terminalDark.note": "保持终端为深色，同时不改变周围界面和共享主题。仅保存在此浏览器中。",
++		"localDisplay.language": "显示语言",
++		"localDisplay.language.system": "跟随系统",
++		"localDisplay.language.note": "「跟随系统」在 DSH 提供对应语言包时使用此设备的语言，否则使用共享的宿主语言。该选择仅保留在此设备上，不会更改共享的宿主设置。",
++		"localDisplay.note": "仅保存在此浏览器中。其他设备保留各自的显示选择。",
++		"localDisplay.unavailable": "此处不可调整（{reason}）",
++		"localDisplay.reason.themeMissing": "主题服务不可用。",
++		"localDisplay.reason.themeShape": "主题服务未提供可修改的字号。",
++		"localDisplay.reason.localeMissing": "语言服务不可用。",
++		"localDisplay.reason.localeShape": "语言服务未提供可切换的语言。",
++		"localDisplay.reason.noLocales": "未注册任何显示语言。",
++		"activityPanel.sort.running": "运行中优先",
++		"activityPanel.sort.running.aria": "运行中优先排序",
++		"motion.title": "减少动态效果",
++		"motion.system": "跟随系统",
++		"motion.standard": "标准",
++		"motion.reduced": "减少",
++		"motion.off": "关闭",
++		"motion.note": "仅作用于此设备的移动界面。做出选择前沿用系统偏好。",
++		"terminalKeys.label": "终端按键",
++		"terminalKeys.esc": "Esc",
++		"terminalKeys.escape": "Escape",
++		"terminalKeys.tab": "Tab",
++		"terminalKeys.up": "↑",
++		"terminalKeys.down": "↓",
++		"terminalKeys.left": "←",
++		"terminalKeys.right": "→",
++		"terminalKeys.arrowUp": "上箭头",
++		"terminalKeys.arrowDown": "下箭头",
++		"terminalKeys.arrowLeft": "左箭头",
++		"terminalKeys.arrowRight": "右箭头",
++		"terminalKeys.ctrl": "Ctrl",
++		"terminalKeys.control": "Control",
++		"terminalKeys.paste": "粘贴",
++		"terminalKeys.menu": "菜单",
++		"pwa.install.promptable": "将 DSH 安装为应用",
++		"pwa.install.iosHint": "在 Safari 的分享菜单中选择「添加到主屏幕」",
++		"pwa.install.button": "安装",
++		"pwa.install.title": "安装为应用",
++		"pwa.later": "稍后",
++		"pwa.update.available": "有新版本可用",
++		"pwa.update.reload": "重新加载",
++		"pwa.offline": "离线——正在等待重新连接",
++		"pwa.sw.activeUpdate": "已激活（有待处理的更新）",
++		"pwa.sw.active": "已激活",
++		"pwa.sw.unsupported": "此浏览器不支持",
++		"pwa.sw.insecure": "已关闭（需要 HTTPS 或 localhost）",
++		"pwa.sw.shared": "由其他 Service Worker 控制（缓存已关闭）",
++		"pwa.sw.error": "注册失败",
++		"pwa.sw.pending": "准备中",
++		"pwa.install.state.standalone": "已安装（以应用方式运行）",
++		"pwa.install.state.installable": "可安装",
++		"pwa.install.state.ios": "Safari 分享菜单 → 添加到主屏幕",
++		"pwa.install.state.insecure": "请通过 HTTPS 打开以安装",
++		"pwa.install.state.unsupported": "此浏览器不可用",
++		"pwa.install.accepted": "已安装。",
++		"pwa.install.dismissed": "已取消。",
++		"pwa.install.unavailable": "此环境无法显示安装提示。",
++		"pwa.check.noWorker": "未注册 Service Worker。",
++		"pwa.check.available": "有新版本可用。",
++		"pwa.check.latest": "已是最新。",
++		"pwa.check.failed": "无法检查（可能处于离线状态）。",
++		"pwa.section.title": "应用（PWA）",
++		"pwa.section.desc": "在独立应用窗口中启动 DSH，并支持离线访问。",
++		"pwa.row.displayMode": "显示模式",
++		"pwa.row.displayMode.standalone": "应用（独立窗口）",
++		"pwa.row.displayMode.browser": "浏览器",
++		"pwa.row.install": "安装",
++		"pwa.row.offline": "离线启动",
++		"pwa.row.build": "构建",
++		"pwa.action.reloadUpdate": "重新加载以更新",
++		"pwa.action.checking": "正在检查…",
++		"pwa.action.check": "检查更新",
++		"pwa.action.updatePlugins": "更新插件",
++		"pwa.action.updatingPlugins": "正在更新插件…",
++		"pwa.note.pluginsUpdated": "插件已更新，请重新加载以应用。",
++		"pwa.note.pluginsLatest": "插件已是最新。",
++		"pwa.note.pluginsUpdateFailed": "插件更新失败：{error}",
++		"pwa.note.ios": "iPhone / iPad：请使用 Safari 分享按钮中的「添加到主屏幕」将其作为应用启动。",
++		"pwa.note.insecure": "离线启动和安装仅支持 HTTPS 或 localhost。",
++		"pwa.note.swError": "Service Worker 注册失败：{error}",
++		"pwa.note.bootError": "启动错误：{error}",
++		"mux.nav.scrollLeft": "向左滚动设置标签",
++		"mux.nav.scrollRight": "向右滚动设置标签",
++		"mux.stats.turn": "{count} 轮",
++		"mux.stats.turns": "{count} 轮",
++		"mux.stats.tokPerSec": "{speed} tok/s",
++		"mux.stats.cacheHit": "缓存命中 {percent}%",
++		"mux.settingsRow": "设置",
++		"mux.navMore": "更多",
++		"mux.navMore.menu": "更多操作",
++		"mux.fab.open": "打开会话列表",
++		"mux.fab.openWithCount": "打开会话列表（{count} 条未读或待处理）",
++		"mux.route.back": "返回",
++		"mux.back.confirm": "退出应用？",
++		"mux.back.yes": "是",
++		"mux.back.cancel": "取消",
++		"mux.back.manualClose": "此浏览器无法自动关闭应用。请关闭此标签页，或使用设备的应用切换器。",
++		"mux.back.unavailable": "暂时无法返回首页，请等待应用加载完成后重试。",
++		"mux.toast.noFileInput": "没有可用于附件上传的文件输入框",
++		"mux.toast.noSession": "请先打开一个会话",
++		"mux.sessions.more": "显示更多会话",
++		"mux.detail.todo": "待办",
++		"mux.detail.goal": "目标",
++		"mux.section.title": "移动界面",
++		"mux.section.desc": "根据手机宽度调整布局和控件。设置保存在此浏览器中。",
++		"mux.section.desc.desktop": "手机布局及其控件仅在手机或已安装的应用中生效。此桌面窗口保持原生布局。",
++		"mux.section.plusNote": "+ 仅用于添加图片和文件附件（命令以 / 开头）。",
++		"mux.deviceTheme.title": "主题（仅此设备）",
++		"mux.deviceTheme.desc": "仅为当前浏览器选择配色。选择保存在此处，不会影响你的其他设备。",
++		"mux.deviceTheme.label": "配色",
++		"mux.deviceTheme.note": "共享主题位于 设置 → 通用 → 外观。此处的选择仅覆盖当前设备。",
++		"mux.deviceTheme.custom": "当前使用自定义（已注册）主题，因此按设备覆盖已禁用。",
++		"mux.deviceTheme.unsupported": "此 DSH 版本无法按设备应用配色，将继续使用共享主题。",
++		"mux.deviceTheme.follow": "跟随共享主题",
++		"mux.deviceTheme.light": "浅色",
++		"mux.deviceTheme.dark": "深色",
++		"mux.deviceTheme.system": "跟随此设备",
++		"mux.action.enable": "启用通知",
++		"mux.action.reRegister": "重新注册通知",
++		"mux.action.test": "测试通知",
++		"mux.action.disable": "关闭通知",
++		"mux.message.enabled": "通知已启用。",
++		"mux.message.testSent": "测试通知已发送（通过推送）。",
++		"mux.message.disabled": "通知已关闭。",
++		"mux.note.blocked": "通知已被阻止。请在浏览器的站点设置中将通知设为「允许」。",
++		"mux.sound.title": "通知提示音",
++		"mux.sound.desc": "应用打开时播放。提示音由浏览器合成，无需音频文件。",
++		"mux.sound.preview": "试听",
++		"mux.sound.volume": "音量",
++		"mux.sound.none": "无",
++		"mux.sound.chime": "旋律",
++		"mux.sound.pop": "气泡",
++		"mux.sound.drop": "水滴",
++		"mux.sound.tick": "滴答",
++		"mux.note.notifyScope": "在回合结束和提问时通知，仅覆盖主智能体。默认只通知从这台手机发送的回合。",
++		"localChat.title": "聊天视图（仅此设备）",
++		"localChat.desc": "仅作用于当前设备，不会更改宿主配置。",
++		"localChat.note": "未更改的选项跟随宿主设置。",
++		"localChat.followHost": "跟随宿主设置",
++		"localChat.unavailable": "此处不可调整（{reason}）",
++		"localChat.workDetails": "工作详情",
++		"localChat.workDetails.compact": "精简",
++		"localChat.workDetails.standard": "标准",
++		"localChat.workDetails.detailed": "详细",
++		"localChat.workDetails.verbose": "冗长",
++		"localChat.collapse": "折叠已完成的回合",
++		"localChat.collapse.completion": "完成后",
++		"localChat.collapse.next-input": "下次输入时",
++		"localChat.busyEnter": "回合运行中按 Enter",
++		"localChat.busyEnter.queue": "排队",
++		"localChat.busyEnter.steer": "引导",
++		"localChat.performance": "性能详情",
++		"localChat.performance.compact": "精简",
++		"localChat.performance.detailed": "详细",
++		"localPermission.title": "默认权限（仅此设备）",
++		"localPermission.desc": "应用于在此设备上启动的新会话。共享默认值和你的其他设备不受影响。",
++		"localPermission.label": "预设",
++		"localPermission.follow": "跟随共享默认值",
++		"localPermission.shared": "共享默认值：{preset}",
++		"localPermission.hostNote": "会话会将此预设记录在自己的日志中；不会从此处写入宿主配置。",
++		"localPermission.saved": "已为此浏览器保存。将应用于你在此设备上启动的下一个会话。",
++		"localPermission.readOnly": "只读",
++		"localPermission.workspaceWrite": "工作区写入",
++		"localPermission.fullAccess": "完全访问",
++		"localPermission.auto": "自动审查",
++		"localPermission.unavailable": "此 DSH 版本未提供权限目录，因此无法设置按设备的默认权限。",
++		"localPermission.unavailableDetail": "无法读取权限目录：{error}",
++		"localPermission.unsupported": "宿主未提供 /permission 命令",
++		"localPermission.applyFailed": "无法将预设应用于新会话：{error}",
++		"localPermission.applying": "正在应用此设备的默认权限…",
++		"mux.preview.more": "更多预览操作",
++		"mux.preview.menu": "预览操作",
++		"mux.bootError": "启动错误：{error}",
++		"mux.input.title": "输入",
++		"mux.input.desc": "选择在消息输入框中按 Enter 的行为。",
++		"mux.input.enterToSend": "Enter 发送（关闭时为换行）",
++		"mux.input.current.enterSends": "当前：Enter 发送，Shift+Enter 换行。",
++		"mux.input.current.enterNewline": "当前：Enter 换行。使用发送按钮发送（Shift+Enter 也会换行）。",
++		"mux.liveSpeed.title": "输出速度（根据流式增量估算）",
++		"mux.liveSpeed.aria": "估算速度 {speed} tok/s",
++		"queue.edit": "编辑",
++		"queue.sendNow": "立即发送",
++		"queue.remove": "移除",
++		"queue.cancel": "取消",
++		"queue.previewAria": "排队消息预览",
++		"frame.menu": "色框",
++		"frame.paletteAria": "边框颜色",
++		"frame.paletteTitle": "边框颜色",
++		"frame.color.blue": "蓝色",
++		"frame.color.green": "绿色",
++		"frame.color.amber": "琥珀色",
++		"frame.color.red": "红色",
++		"frame.color.purple": "紫色",
++		"frame.color.pink": "粉色",
++		"frame.applied": "边框颜色已设为{color}",
++		"frame.clear": "移除色框",
++		"frame.cleared": "已移除色框",
++		"crop.aria": "裁剪图片",
++		"crop.title": "裁剪图片",
++		"crop.rotateLeft": "向左旋转 90°",
++		"crop.rotateRight": "向右旋转 90°",
++		"crop.close": "关闭裁剪",
++		"crop.cancel": "取消",
++		"crop.save": "添加到输入",
++		"crop.addFailed": "无法将图片添加到输入",
++		"crop.updated": "已更新输入中的图片",
++		"crop.added": "已裁剪的图片已添加到输入",
++		"notify.unsupported": "此浏览器不支持通知",
++		"notify.permissionMissing": "未授予通知权限",
++		"notify.unavailable": "推送通知当前不可用",
++		"notify.subscribeFailed": "无法保存订阅（{status}）",
++		"notify.unknownError": "未知错误",
++		"notify.rejected": "推送被拒绝（{detail}）",
++		"notify.testTitle": "DSH 测试通知",
++		"notify.testBody": "应用打开时，通知会以这种横幅形式显示。",
++		"notify.testLocalBody": "通知已开启。智能体的问题会显示在这里。",
++		"notify.noWorker": "未注册 Service Worker",
++		"notify.notSubscribed": "此设备未启用通知",
++		"notify.open": "打开",
++		"notify.permission.unsupported": "此浏览器不支持",
++		"notify.permission.granted": "已开启（已订阅）",
++		"notify.permission.allowed": "已允许（未订阅）",
++		"notify.permission.blocked": "已阻止（请在浏览器设置中允许通知）",
++		"notify.permission.default": "尚未允许",
++		"notify.turn.completed": "本轮已完成",
++		"notify.turn.max-tokens": "本轮已完成（达到 token 上限）",
++		"notify.turn.blocked": "本轮已停止（被拒绝）",
++		"notify.turn.error": "本轮因错误停止",
++		"notify.turn.aborted": "本轮已停止（被中断）",
++		"notify.turn.other": "本轮结束（{kind}）",
++		"notify.turn.detailCompleted": "本轮已完成",
++		"notify.turn.detailReason": "结束原因：{kind}",
++		"notify.questionHeader": "请确认",
++		"notify.questionMore": "（还有 {count} 项）",
++		"notify.previewQuestion": "是否继续当前设置？",
++		"notify.testPayloadBody": "点击打开此会话。",
++		"question.selectRequired": "请至少选择一项以继续。",
++		"add.label": "添加图片或文件",
++		"add.stock": "添加文件或运行命令",
++		"workspace.search.placeholder": "搜索工作区",
++		"workspace.search.noMatches": "无匹配项",
++		"files.search.placeholder": "搜索此文件夹",
++		"files.search.submit": "搜索此文件夹",
++		"files.search.clear": "清除搜索",
++		"files.search.noMatches": "无匹配项",
++		"files.menu.root": "文件夹路径",
++		"files.menu.entry": "文件操作",
++		"files.menu.copyPath": "复制路径",
++		"files.menu.copyName": "复制名称",
++		"files.copied": "已复制",
++		"presented.menu": "已展示的文件",
++		"presented.download": "下载",
++		"presented.share": "分享",
++		"presented.preview": "预览",
++		"presented.downloadStarted": "已开始下载",
++		"presented.downloadFailed": "无法下载此文件",
++		"presented.shareFailed": "无法分享，已开始下载",
++		"sw.documentTitle": "离线 — DSH",
++		"sw.offlineHeading": "你已离线",
++		"sw.offlineBody1": "无法连接到 DSH 服务器。",
++		"sw.offlineBody2": "请检查网络连接。",
++		"sw.retry": "重试",
++		"sw.pushTitle": "DSH",
++		"sw.pushBody": "你有新通知",
++		"sw.open": "打开",
++	},
+ };
+ 
+ /**
+diff --git a/packages/dsh-mobile-maxxing/lib/device-mode.js b/packages/dsh-mobile-maxxing/lib/device-mode.js
+index b6cf819..354db53 100644
+--- a/packages/dsh-mobile-maxxing/lib/device-mode.js
++++ b/packages/dsh-mobile-maxxing/lib/device-mode.js
+@@ -108,6 +108,7 @@ export function classifyDevice(nav) {
+  * @returns {string} one `<script>` element carrying the classifier.
+  */
+ export function earlyModeScript(statusBarStyle = "default") {
++	void statusBarStyle;
+ 	const source = classifyDevice.toString();
+ 	// Our own source, but it lands inside a script element: a body that could
+ 	// close the element is a broken build, not something to render. The script
+@@ -116,31 +117,13 @@ export function earlyModeScript(statusBarStyle = "default") {
+ 	const decide = inline === ""
+ 		? ""
+ 		: `try{m=(${inline})(navigator)==="mobile"?"mobile":"desktop"}catch(e){}`;
+-	const meta = [
+-		["mobile-web-app-capable", "yes"],
+-		["apple-mobile-web-app-status-bar-style", String(statusBarStyle)],
+-		// Code samples carry numbers; iOS must not turn them into call links.
+-		["format-detection", "telephone=no"],
+-	].map(([name, content], index) => {
+-		const element = `e${index}`;
+-		return `var ${element}=document.createElement("meta");`
+-			+ `${element}.setAttribute("name",${scriptJson(name)});`
+-			+ `${element}.setAttribute("content",${scriptJson(content)});`
+-			+ `h.appendChild(${element});`;
+-	}).join("");
++	// Compatibility build: PWA metadata, the apple-touch icon and the manifest
++	// link are intentionally not injected. Only the device-mode decision and
++	// the mobile marker remain, so a desktop document is not touched.
+ 	return `<script>(function(){var m="desktop";${decide}`
+ 		+ `try{globalThis.${MODE_GLOBAL}=m}catch(e){}`
+ 		+ `if(m!=="mobile")return;`
+-		+ `try{var h=document.head||document.documentElement;`
+-		+ `var d=document.documentElement;if(d)d.setAttribute(${JSON.stringify(MODE_ATTRIBUTE)},"mobile");`
+-		+ `${meta}`
+-		+ `var i=document.createElement("link");i.setAttribute("rel","apple-touch-icon");`
+-		+ `i.setAttribute("href","pwa/apple-touch-icon.png");h.appendChild(i);`
+-		// First in the head, so the browser reads this manifest and not the
+-		// stock one the document links further down. A desktop adds neither.
+-		+ `var f=document.createElement("link");f.setAttribute("rel","manifest");`
+-		+ `f.setAttribute("href",${scriptJson(MANIFEST_FILE)});h.appendChild(f)`
+-		+ `}catch(e){}})()<\/script>`;
++		+ `try{var d=document.documentElement;if(d)d.setAttribute(${JSON.stringify(MODE_ATTRIBUTE)},"mobile")}catch(e){}})()<\/script>`;
+ }
+ 
+ /** JSON safe to embed in an inline script (`<` would open a tag). */
+diff --git a/packages/dsh-mobile-maxxing/lib/mobile-ux.js b/packages/dsh-mobile-maxxing/lib/mobile-ux.js
+index 484a983..a22ddc1 100644
+--- a/packages/dsh-mobile-maxxing/lib/mobile-ux.js
++++ b/packages/dsh-mobile-maxxing/lib/mobile-ux.js
+@@ -1,19 +1,15 @@
+ /**
+- * rdsh-mobile-ux — host half.
++ * rdsh-mobile-ux — host half (compatibility build).
+  *
+- * The browser half owns layout, input handling, notifications and the hide
+- * list. The host half also exposes per-session live output speed, measured
+- * from the stream's text deltas.
++ * The compatibility build for DSH 0.3.0-rc.4 does not expose any HTTP routes:
++ * the former live-speed and presented-download routes are intentionally not
++ * registered. The only host responsibility left is publishing the mobile-UX
++ * configuration to the browser through the served index document.
+  *
+  * @module rdsh-mobile-ux
+  */
+ export const inject = [];
+ 
+-import { createReadStream } from "node:fs";
+-import { realpath, stat } from "node:fs/promises";
+-import path from "node:path";
+-import { pipeline } from "node:stream";
+-
+ /** Accepted config keys (documented in README.md). */
+ export const DEFAULTS = {
+ 	/** Extra labels to hide on phones, merged with the built-in list. */
+@@ -22,71 +18,8 @@ export const DEFAULTS = {
+ 	showHiddenControls: false,
+ 	/** Session-label activity animation: aurora | breathing | outline | none. */
+ 	runningAnimation: "outline",
+-	/**
+-	 * Provider ids whose streams feed the live speed readout. An empty list
+-	 * means every provider. Restrict it only when one provider's deltas are
+-	 * known to be meaningless (for example a proxy that streams whole blocks).
+-	 */
+-	liveSpeedProviders: [],
+ };
+ 
+-const LIVE_SPEED_PATH = "/api/rdsh-mobile-ux/live-speed";
+-export const DOWNLOAD_PATH = "/api/rdsh-mobile-ux/download";
+-
+-const DOWNLOAD_MIME = {
+-	txt: "text/plain", log: "text/plain", md: "text/markdown", json: "application/json",
+-	csv: "text/csv", html: "text/html", png: "image/png", jpg: "image/jpeg",
+-	jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
+-	pdf: "application/pdf", zip: "application/zip", mp4: "video/mp4", mp3: "audio/mpeg",
+-};
+-
+-/**
+- * Resolve one download request to a regular file inside the session's
+- * workspace. Anything else — a missing session, a path escaping the
+- * workspace (including through a symlink), a directory — is refused by
+- * returning null, so the route can answer a plain 404 for all of them.
+- *
+- * @param {object} sessions - the host sessions service.
+- * @param {string} sessionId - session the file was presented in.
+- * @param {string} requested - absolute path or workspace-relative path.
+- * @returns {Promise<{target: string, name: string, size: number} | null>}
+- */
+-export async function resolveDownloadTarget(sessions, sessionId, requested) {
+-	if (typeof sessionId !== "string" || sessionId === "") return null;
+-	if (typeof requested !== "string" || requested === "" || requested.includes("\0")) return null;
+-	const header = sessions?.get?.(sessionId)?.header;
+-	const rootRaw = header?.cwd;
+-	if (typeof rootRaw !== "string" || rootRaw === "") return null;
+-	try {
+-		const root = await realpath(rootRaw);
+-		const candidate = path.isAbsolute(requested) ? requested : path.resolve(root, requested);
+-		const target = await realpath(candidate);
+-		const relative = path.relative(root, target);
+-		if (relative === "" || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) return null;
+-		const info = await stat(target);
+-		if (!info.isFile()) return null;
+-		return { target, name: path.basename(target), size: info.size };
+-	} catch {
+-		return null;
+-	}
+-}
+-
+-/** Content-Disposition for a download, with a UTF-8 filename. */
+-function downloadDisposition(name) {
+-	const fallback = name.replace(/[^ -~]/g, "_").replace(/["\\]/g, "_") || "download";
+-	return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+-}
+-const LIVE_SPEED_WINDOW_MS = 1000;
+-const LIVE_SPEED_STALE_MS = 1500;
+-
+-// shortcut: counts text-delta events as tokens, switch to adapter token counts when available.
+-export function recordLiveToken(samples, now) {
+-	samples.push(now);
+-	while (samples.length > 0 && now - samples[0] > LIVE_SPEED_WINDOW_MS) samples.shift();
+-	if (samples.length < 2 || now <= samples[0]) return null;
+-	return Math.round((samples.length - 1) * 1000 / (now - samples[0]));
+-}
+-
+ /**
+  * @param {object} [config] - profile config for this plugin.
+  * @returns {object} normalized config.
+@@ -99,21 +32,17 @@ export function normalizeConfig(config) {
+ 	const animation = ["aurora", "breathing", "outline", "none"].includes(source.runningAnimation)
+ 		? source.runningAnimation
+ 		: DEFAULTS.runningAnimation;
+-	const providers = Array.isArray(source.liveSpeedProviders)
+-		? source.liveSpeedProviders.filter((id) => typeof id === "string" && id.trim() !== "").map((id) => id.trim())
+-		: [];
+ 	return {
+ 		hideLabels: labels,
+ 		showHiddenControls: source.showHiddenControls === true,
+ 		runningAnimation: animation,
+-		liveSpeedProviders: providers,
+ 	};
+ }
+ 
+ /**
+  * Publish the normalized config to the browser half through the served index.
+- * The client bundle is static, so this one-time injection is how profile
+- * config reaches it; the tap composes with every other index tap.
++ * No routes, no live-speed, no download endpoint, no connection/authorization
++ * dependency: the compatibility build is mobile UI only.
+  *
+  * @param {object} ctx - plugin context.
+  * @param {object} [config] - profile config for this plugin.
+@@ -121,139 +50,13 @@ export function normalizeConfig(config) {
+ export function apply(ctx, config) {
+ 	const normalized = normalizeConfig(config);
+ 	const payload = JSON.stringify(normalized).replaceAll("<", "\\u003c");
+-	const liveBySession = new Map();
+-	/** An empty allowlist means every provider: the readout is generic. */
+-	const providerAllowed = (provider) => normalized.liveSpeedProviders.length === 0
+-		|| normalized.liveSpeedProviders.includes(provider);
+-
+-	ctx.on("llm/stream", (options, next) => {
+-		// A session-title generation would show up as output speed for the
+-		// session the user is reading, so only real turns are measured.
+-		if (!providerAllowed(options.provider) || options.sessionId === undefined || options.purpose !== undefined) return next();
+-		const state = { samples: [], snapshot: null };
+-		liveBySession.set(options.sessionId, state);
+-		return (async function* () {
+-			try {
+-				for await (const chunk of next()) {
+-					if (chunk.type === "text-delta" && chunk.text.length > 0) {
+-						const now = Date.now();
+-						const tps = recordLiveToken(state.samples, now);
+-						state.snapshot = tps === null ? null : { tps, updatedAt: now };
+-					}
+-					yield chunk;
+-				}
+-			} finally {
+-				if (liveBySession.get(options.sessionId) === state) liveBySession.delete(options.sessionId);
+-			}
+-		})();
+-	}, { global: true });
+-
+-	// `connection` is only needed to answer 401/403 like every other route in
+-	// this package; without it the readout would be world-readable.
+-	ctx.inject(["webServer", "connection"], (webCtx) => {
++	ctx.inject(["webServer"], (webCtx) => {
+ 		const disposeIndex = webCtx.webServer.tapIndex((html) => html.replace(
+ 			/<head(\s[^>]*)?>/i,
+ 			(open) => `${open}<script>globalThis.__RDSH_MOBILE_UX_CONFIG__=${payload}<\/script>`,
+ 		));
+-		const disposeRoute = webCtx.webServer.register({
+-			kind: "exact",
+-			path: LIVE_SPEED_PATH,
+-			handler(req, res) {
+-				if (typeof webCtx.connection?.requestRejection !== "function") {
+-					res.writeHead(503);
+-					res.end("authentication unavailable");
+-					return;
+-				}
+-				const rejection = webCtx.connection.requestRejection(req);
+-				if (rejection !== undefined) {
+-					res.writeHead(rejection);
+-					res.end(rejection === 401 ? "unauthorized" : "forbidden");
+-					return;
+-				}
+-				if (req.method !== "GET" && req.method !== "HEAD") {
+-					res.writeHead(405, { allow: "GET, HEAD" });
+-					res.end();
+-					return;
+-				}
+-				const sessionId = new URL(req.url || "/", "http://dsh.local").searchParams.get("sessionId");
+-				const snapshot = sessionId === null ? null : liveBySession.get(sessionId)?.snapshot;
+-				const fresh = snapshot !== null && snapshot !== undefined && Date.now() - snapshot.updatedAt <= LIVE_SPEED_STALE_MS;
+-				const body = JSON.stringify(fresh ? { tps: snapshot.tps } : null);
+-				res.writeHead(200, {
+-					"content-type": "application/json; charset=utf-8",
+-					"cache-control": "no-store",
+-				});
+-				res.end(req.method === "HEAD" ? undefined : body);
+-			},
+-		});
+ 		return () => {
+ 			if (typeof disposeIndex === "function") disposeIndex();
+-			if (typeof disposeRoute === "function") disposeRoute();
+-		};
+-	});
+-
+-	// Presented-file downloads. A phone browser/WebView cannot be relied on
+-	// to save a blob: URL created after an async read (Android hands blob
+-	// downloads to the system, where they fail), so the file is also offered
+-	// as a plain streamed HTTP download. Only files inside the session's
+-	// own workspace are served; resolveDownloadTarget keeps this from
+-	// becoming a general file-reading route.
+-	ctx.inject(["webServer", "connection", "sessions"], (dlCtx) => {
+-		const disposeRoute = dlCtx.webServer.register({
+-			kind: "exact",
+-			path: DOWNLOAD_PATH,
+-			handler(req, res) {
+-				void (async () => {
+-					if (typeof dlCtx.connection?.requestRejection !== "function") {
+-						res.writeHead(503);
+-						res.end("authentication unavailable");
+-						return;
+-					}
+-					const rejection = dlCtx.connection.requestRejection(req);
+-					if (rejection !== undefined) {
+-						res.writeHead(rejection);
+-						res.end(rejection === 401 ? "unauthorized" : "forbidden");
+-						return;
+-					}
+-					if (req.method !== "GET" && req.method !== "HEAD") {
+-						res.writeHead(405, { allow: "GET, HEAD" });
+-						res.end();
+-						return;
+-					}
+-					const query = new URL(req.url || "/", "http://dsh.local").searchParams;
+-					const found = await resolveDownloadTarget(
+-						dlCtx.sessions,
+-						query.get("sessionId") ?? "",
+-						query.get("path") ?? "",
+-					);
+-					if (found === null) {
+-						res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+-						res.end("not found");
+-						return;
+-					}
+-					const ext = found.name.toLowerCase().split(".").pop() ?? "";
+-					res.writeHead(200, {
+-						"content-type": DOWNLOAD_MIME[ext] ?? "application/octet-stream",
+-						"content-length": String(found.size),
+-						"content-disposition": downloadDisposition(found.name),
+-						"cache-control": "no-store",
+-					});
+-					if (req.method === "HEAD") {
+-						res.end();
+-						return;
+-					}
+-					const stream = createReadStream(found.target);
+-					pipeline(stream, res, (error) => {
+-						if (error && !res.destroyed) res.destroy();
+-					});
+-				})().catch(() => {
+-					if (!res.headersSent) res.writeHead(500);
+-					res.end();
+-				});
+-			},
+-		});
+-		return () => {
+-			if (typeof disposeRoute === "function") disposeRoute();
+ 		};
+ 	});
+ }

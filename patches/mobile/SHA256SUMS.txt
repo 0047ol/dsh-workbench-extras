@@ -1,0 +1,14 @@
+499ec5e88addf167bf435db915ed719e35a88314dcc940a23a3a897cd6b113fa  adapt-1.11.0-compat.patch
+2d76c99f57c55973110905255965fb800aafd275030ec25cedcc4ed10f5b1eef  maxxing-1.0.9-compat.patch
+8c23e609e8d0827c89eddea838c89047311763c91e18a80ee4590dc22f18ee27  LICENSE-adapt-MIT.txt
+b5f223bf6fae4cea74be6727ac8644a220906ecc5fa9cfc6a1c9fe9307eabe23  LICENSE-maxxing-MIT.txt
+
+# 应用后的受影响目标文件（不列 _audit/、.npmrc、安装脚本或其他本地独有项）
+1e03cc7076cf4f28580749404035de68fead1eb8c113455314d91293e478db42  B:lib/client.js
+c245eb2871aabc21a6244cd713f72df7120ae50d81837c6f45820d2c44e137eb  B:package.json
+024768af3ddd4219591e0b23e014d4dd3b270f4b47f9bb7c843ed65c14e8039b  C:package.json
+1ae7fe2652bb5fe2911c236456da37c83133ee2f5625e1d919d1e737a88c2cee  C:packages/dsh-mobile-maxxing/client.js
+5407a78d9e3a49c84c009ea9973d5a2658429b95ba036b893c6321687d6a5389  C:packages/dsh-mobile-maxxing/index.js
+768486be666662434905e97c03bf2398f404ff69cb03156f183864ee120a4d14  C:packages/dsh-mobile-maxxing/lib/copy.js
+c2033124fc06db37d78f5bb354fe8eeaaaac1ff755b23d4ad9b9c7bf5b45924e  C:packages/dsh-mobile-maxxing/lib/device-mode.js
+b0770eeaaf34d4d724e3b7139f1148f1572ed7b853e53fddab5a7d64bc74cf88  C:packages/dsh-mobile-maxxing/lib/mobile-ux.js
