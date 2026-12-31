@@ -1,0 +1,63 @@
+{
+  "name": "@local/compatible-asr",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenAI-compatible speech-to-text provider for DeepSeek Harness. Sends canonical WAV to one configured HTTPS (or loopback HTTP) /audio/transcriptions endpoint using a dedicated endpoint-bound credential reference; disabled by default.",
+  "icon": "./icon.svg",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "core.js",
+    "client.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale/*.json",
+    "README.md",
+    "LICENSE",
+    "test/unit.test.mjs",
+    "test/manifest.test.mjs"
+  ],
+  "scripts": {
+    "check": "node --check index.js && node --check client.js",
+    "test": "node --test test/unit.test.mjs test/manifest.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "~3.20.1"
+  },
+  "engines": {
+    "node": ">=22.15.0",
+    "dsh": ">=0.3.0-rc.4"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "speech-to-text",
+    "openai-compatible",
+    "asr"
+  ],
+  "license": "MIT"
+}

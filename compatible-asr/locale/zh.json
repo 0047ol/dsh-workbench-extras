@@ -1,0 +1,1 @@
+{"meta":{"title":"OpenAI 兼容语音识别","description":"通过 OpenAI 兼容的 /audio/transcriptions 接入自建或第三方语音识别。默认不配置、不外发；仅使用与端点绑定的专用凭据引用，不改变自动选择顺序。"}}

@@ -1,0 +1,4 @@
+- insert:
+    - id: compatible-asr
+      name: '@local/compatible-asr'
+      config: {}

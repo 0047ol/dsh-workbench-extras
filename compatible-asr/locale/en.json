@@ -1,0 +1,1 @@
+{"meta":{"title":"OpenAI-compatible ASR","description":"Connect a self-hosted or third-party OpenAI-compatible /audio/transcriptions service. Disabled by default; uses only an endpoint-bound dedicated credential reference and does not change automatic provider order."}}
