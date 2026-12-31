@@ -1,0 +1,291 @@
+diff --git a/lib/client.js b/lib/client.js
+index 86125a4..d95bed9 100644
+--- a/lib/client.js
++++ b/lib/client.js
+@@ -375,7 +375,23 @@ window.__ModuleLoader__.load({
+       }
+       style.textContent = css;
+ 
++      // ---- 手机设置对话框开/关动效（追加段；整层 overlay 淡入/淡出，箭头同步）----
++      style.textContent += `
++        @keyframes rdshSettingsLayerIn{from{opacity:0}to{opacity:1}}
++        @keyframes rdshSettingsLayerOut{from{opacity:1}to{opacity:0}}
++        @media(max-width:767px) and (prefers-reduced-motion:no-preference){
++          html:not([data-rdsh-motion="off"]):not([data-rdsh-motion="reduced"]):not([data-rdsh-pwa-motion="off"]):not([data-rdsh-pwa-motion="reduced"]) [role="presentation"]:has(> [data-shortcut-modal="settings"]){animation:rdshSettingsLayerIn 160ms cubic-bezier(.2,.75,.25,1) both}
++          html:not([data-rdsh-motion="off"]):not([data-rdsh-motion="reduced"]):not([data-rdsh-pwa-motion="off"]):not([data-rdsh-pwa-motion="reduced"]) [role="presentation"]:has(> [data-shortcut-modal="settings"])[data-rdsh-settings-motion="closing"]{animation:rdshSettingsLayerOut 120ms cubic-bezier(.4,0,1,1) both}
++          html:not([data-rdsh-motion="off"]):not([data-rdsh-motion="reduced"]):not([data-rdsh-pwa-motion="off"]):not([data-rdsh-pwa-motion="reduced"]):has([data-shortcut-modal="settings"]) [data-rdsh-settings-nav-arrow]{animation:rdshSettingsLayerIn 160ms cubic-bezier(.2,.75,.25,1) both}
++          html:not([data-rdsh-motion="off"]):not([data-rdsh-motion="reduced"]):not([data-rdsh-pwa-motion="off"]):not([data-rdsh-pwa-motion="reduced"]):has([data-rdsh-settings-motion="closing"]) [data-rdsh-settings-nav-arrow]{animation:rdshSettingsLayerOut 120ms cubic-bezier(.4,0,1,1) both;pointer-events:none}
++          html[data-rdsh-settings-closing] [data-rdsh-settings-nav-arrow]{animation:rdshSettingsLayerOut 120ms cubic-bezier(.4,0,1,1) both;pointer-events:none}
++        }
++        [data-cw-page]{will-change:translate;transition:none!important}
++      `;
++
+       const state = { gesture: null, disposed: false, dispose: () => {} };
++      let stopSettingsMotion = () => {};
++      let stopSettingsGestures = () => {};
+ 
+       /** 把宿主主题投影到 body 的正文字号镜像到 html；仅手机宽度写入，离开手机即撤掉。 */
+       function syncFontBase() {
+@@ -514,6 +530,243 @@ window.__ModuleLoader__.load({
+         syncFontBase();
+       }
+ 
++
++      // ---- 手机设置：开合动效 + 内容区手势（追加段；独立于抽屉手势） ----
++      // 标题栏（"设置 ×"）保持固定、不横滑；标签栏保留原生横向滚动与点击；
++      // 内容区 [class*="_options"] 左右滑切换 section（阈值 52px，触发对应 tab 点击）。
++      const SETTINGS_PAGE_SELECTOR = ':scope > [class*="_options"]';
++      let settingsGesture = null;
++
++      function settingsFullMotion() {
++        const mode = html.getAttribute("data-rdsh-pwa-motion");
++        return mode ? mode === "standard" : !window.matchMedia("(prefers-reduced-motion:reduce)").matches;
++      }
++      function settingsTabPage(settings) {
++        return settings ? settings.querySelector(SETTINGS_PAGE_SELECTOR) : null;
++      }
++      function settingsMotionAllowed() {
++        if (!isPhone()) return false;
++        try {
++          if (window.matchMedia("(prefers-reduced-motion:reduce)").matches) return false;
++        } catch (error) {}
++        const pwa = html.getAttribute("data-rdsh-pwa-motion");
++        if (pwa === "off" || pwa === "reduced") return false;
++        const mode = html.getAttribute("data-rdsh-motion");
++        if (mode === "off" || mode === "reduced") return false;
++        return true;
++      }
++
++      /** 手机设置整层 160ms 淡入 / 120ms 淡出；尊重 reduced-motion 与现有 off/reduced。 */
++      function setupSettingsMotion() {
++        const ATTR = "data-rdsh-settings-motion";
++        const HTML_ATTR = "data-rdsh-settings-closing";
++        const motion = { closing: null, raf: 0, closeFallback: 0 };
++        let connected = true;
++        const arrows = () => [...document.querySelectorAll("[data-rdsh-settings-nav-arrow]")];
++        const hideArrows = () => { for (const a of arrows()) a.hidden = true; };
++        function releaseArrowsWhenClosed(overlay) {
++          let frames = 0;
++          const tick = () => {
++            motion.raf = 0;
++            if (!connected) {
++              document.documentElement.removeAttribute(HTML_ATTR);
++              return;
++            }
++            if (!overlay.isConnected || overlay.getAttribute(ATTR) !== "closing") {
++              if (document.querySelector('[data-shortcut-modal="settings"]') === null) hideArrows();
++              document.documentElement.removeAttribute(HTML_ATTR);
++              return;
++            }
++            if (motion.closing !== null && motion.closing.overlay !== overlay) return;
++            // Bounded: if the native close never unmounts/reverts, stop watching
++            // and restore the layer instead of leaving it transparent forever.
++            if (frames++ >= 60) {
++              document.documentElement.removeAttribute(HTML_ATTR);
++              overlay.removeAttribute(ATTR);
++              return;
++            }
++            motion.raf = requestAnimationFrame(tick);
++          };
++          if (motion.raf) cancelAnimationFrame(motion.raf);
++          motion.raf = requestAnimationFrame(tick);
++        }
++        function onSettingsClick(event) {
++          if (!connected || !event.isTrusted) return;
++          const target = event.target;
++          if (!(target instanceof Element)) return;
++          const panel = target.closest('[data-shortcut-modal="settings"]');
++          if (panel === null) return;
++          // Only the top-bar close control; inner cards may have their own
++          // similarly named close buttons and must keep their native action.
++          const header = panel.querySelector(':scope > [class*="_header"]');
++          const btn = header?.querySelector('button[class*="_close"],[data-rdsh-settings-close]') || null;
++          if (btn === null || !btn.contains(target)) return;
++          const overlay = panel.closest('[role="presentation"]') || panel.parentElement;
++          if (overlay === null) return;
++          if (!settingsMotionAllowed()) return;
++          if (motion.closing !== null) { event.preventDefault(); event.stopImmediatePropagation(); return; }
++          // 打开动画尚未结束时直接走原生关闭，避免从半透明跳到全亮再淡出。
++          const entering = overlay.getAnimations?.().some((a) => a.animationName === "rdshSettingsLayerIn" && a.playState === "running");
++          if (entering) return;
++          event.preventDefault();
++          event.stopImmediatePropagation();
++          motion.closing = { overlay, btn };
++          overlay.setAttribute(ATTR, "closing");
++          document.documentElement.setAttribute(HTML_ATTR, "");
++          let done = false;
++          const onEnd = (ev) => { if (ev.target === overlay && ev.animationName === "rdshSettingsLayerOut") finish(); };
++          const finish = () => {
++            if (done) return;
++            done = true;
++            if (motion.closeFallback) { clearTimeout(motion.closeFallback); motion.closeFallback = 0; }
++            overlay.removeEventListener("animationend", onEnd);
++            if (motion.closing?.overlay === overlay) motion.closing = null;
++            if (!connected || !overlay.isConnected || overlay.getAttribute(ATTR) !== "closing") {
++              hideArrows();
++              document.documentElement.removeAttribute(HTML_ATTR);
++              return;
++            }
++            try { btn.click(); } catch (e) {}
++            // Keep the layer transparent until native close unmounts it; if the
++            // native close bails, stop holding the html marker once it settles.
++            releaseArrowsWhenClosed(overlay);
++          };
++          overlay.addEventListener("animationend", onEnd);
++          motion.closeFallback = setTimeout(finish, 180);
++        }
++        document.addEventListener("click", onSettingsClick, true);
++        return function stopSettingsMotion() {
++          connected = false;
++          document.removeEventListener("click", onSettingsClick, true);
++          if (motion.closeFallback) { clearTimeout(motion.closeFallback); motion.closeFallback = 0; }
++          if (motion.raf) { cancelAnimationFrame(motion.raf); motion.raf = 0; }
++          if (motion.closing) { try { motion.closing.overlay.removeAttribute(ATTR); } catch (e) {} motion.closing = null; }
++          document.documentElement.removeAttribute(HTML_ATTR);
++        };
++      }
++
++      function cancelSettingsGesture() {
++        const g = settingsGesture;
++        settingsGesture = null;
++        if (g === null) return;
++        if (g.paintId) cancelAnimationFrame(g.paintId);
++        if (g.page) {
++          try {
++            g.page.style.translate = g.oldTranslate || "";
++            g.page.removeAttribute("data-cw-page");
++          } catch (e) {}
++        }
++      }
++
++      function setupSettingsGestures() {
++        function onStart(event) {
++          if (settingsGesture !== null) cancelSettingsGesture();
++          if (!isPhone() || !event.touches || event.touches.length !== 1 || menuOpen() || event.defaultPrevented) return;
++          const target = event.target;
++          if (!(target instanceof Element)) return;
++          const settings = target.closest('[data-shortcut-modal="settings"]');
++          if (settings === null) return;
++          // 只接管内容区；标题栏("设置 ×" 的 .navTitle/.header)、标签栏 nav 均不接管。
++          const page = target.closest('[class*="_options"]') || settings.querySelector(SETTINGS_PAGE_SELECTOR);
++          if (page === null || !page.contains(target)) return;
++          if (target.closest('[data-rdsh-settings-close],button[class*="_close"],[class*="_navTitle"],[class*="_header"],nav,input,textarea,select,[contenteditable="true"],[contenteditable="plaintext-only"],[role="slider"],[role="menu"],[role="listbox"],[data-rdsh-settings-nav-arrow],pre') !== null) return;
++          if (inHorizontalScroller(target)) return;
++          const selection = typeof window.getSelection === "function" ? window.getSelection() : null;
++          if (selection !== null && selection !== undefined && String(selection).length > 0) return;
++          const tabs = settings.querySelector(":scope > nav");
++          if (tabs === null) return;
++          const point = event.touches[0];
++          settingsGesture = {
++            settings, tabs, page, x: point.clientX, x0: point.clientX, y0: point.clientY,
++            time: performance.now(), active: false, paintId: 0, screen: 0,
++            oldTranslate: page.style.translate || "", offset: 0,
++          };
++        }
++        function onMove(event) {
++          const g = settingsGesture;
++          if (g === null) return;
++          if (!event.touches || event.touches.length !== 1 || !g.page.isConnected) { cancelSettingsGesture(); return; }
++          const point = event.touches[0];
++          const dx = point.clientX - g.x0, dy = point.clientY - g.y0;
++          if (!g.active) {
++            if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
++            if (Math.abs(dx) < Math.abs(dy) * 1.45 || !event.cancelable) { settingsGesture = null; return; }
++            g.active = true;
++            if (settingsFullMotion()) {
++              g.screen = window.innerWidth || 1;
++              g.page.setAttribute("data-cw-page", "");
++            }
++          }
++          if (event.cancelable) event.preventDefault();
++          const now = performance.now();
++          g.velocity = (point.clientX - g.x) / Math.max(12, now - g.time);
++          g.time = now;
++          g.x = point.clientX;
++          if (g.screen) {
++            g.offset = dx * .65 / (1 + Math.abs(dx) / g.screen);
++            if (!g.paintId) g.paintId = requestAnimationFrame(() => {
++              g.paintId = 0;
++              if (settingsGesture === g) g.page.style.translate = g.offset + "px 0";
++            });
++          }
++        }
++        function onEnd(event) {
++          const g = settingsGesture;
++          settingsGesture = null;
++          if (g === null || !g.active) {
++            if (g !== null && g.page) { try { g.page.style.translate = g.oldTranslate || ""; g.page.removeAttribute("data-cw-page"); } catch (e) {} }
++            return;
++          }
++          if (event.cancelable) event.preventDefault();
++          if (!g.settings.isConnected || !isPhone()) {
++            if (g.paintId) cancelAnimationFrame(g.paintId);
++            try { g.page.style.translate = g.oldTranslate || ""; g.page.removeAttribute("data-cw-page"); } catch (e) {}
++            return;
++          }
++          const touch = event.changedTouches && event.changedTouches[0];
++          const dx = (touch ? touch.clientX : g.x) - g.x0;
++          const tabs = [...g.tabs.querySelectorAll("button")].filter((el) => !el.matches("[data-rdsh-settings-nav-arrow]") && !el.disabled && el.getClientRects().length);
++          const current = tabs.findIndex((el) => el.getAttribute("aria-current") === "true" || el.matches('[class*="_active"]'));
++          const next = current >= 0 && Math.abs(dx) >= 52 ? tabs[current + (dx < 0 ? 1 : -1)] || null : null;
++          if (g.paintId) { cancelAnimationFrame(g.paintId); g.paintId = 0; }
++          const oldPage = g.page;
++          if (next) {
++            oldPage.style.translate = g.oldTranslate || "";
++            oldPage.removeAttribute("data-cw-page");
++            next.click();
++            try { next.scrollIntoView({ block: "nearest", inline: "center", behavior: settingsFullMotion() ? "smooth" : "instant" }); } catch (e) {}
++          }
++          requestAnimationFrame(() => {
++            const page = next ? (settingsTabPage(g.settings) || oldPage) : oldPage;
++            if (page === null || !page.isConnected) return;
++            const from = next ? -Math.sign(dx) * Math.min(56, Math.abs(g.offset || dx * .5)) : (g.offset || 0);
++            const finish = () => { try { page.style.translate = g.oldTranslate || ""; page.removeAttribute("data-cw-page"); } catch (e) {} };
++            if (typeof page.animate === "function" && settingsFullMotion()) {
++              const anim = page.animate(
++                [{ translate: from + "px 0", opacity: next ? .9 : 1 }, { translate: "0px 0", opacity: 1 }],
++                { duration: next ? 175 : 135, easing: "cubic-bezier(.22,.72,.24,1)" }
++              );
++              if (anim && anim.finished && typeof anim.finished.then === "function") anim.finished.then(finish, finish);
++              else finish();
++            } else finish();
++          });
++        }
++        function onCancel() {
++          cancelSettingsGesture();
++        }
++        document.addEventListener("touchstart", onStart, { passive: true });
++        document.addEventListener("touchmove", onMove, { passive: false });
++        document.addEventListener("touchend", onEnd, { passive: false });
++        document.addEventListener("touchcancel", onCancel, { passive: true });
++        return function stopSettingsGestures() {
++          cancelSettingsGesture();
++          document.removeEventListener("touchstart", onStart);
++          document.removeEventListener("touchmove", onMove);
++          document.removeEventListener("touchend", onEnd);
++          document.removeEventListener("touchcancel", onCancel);
++        };
++      }
++
+       // ---- 字号的宿主基准可能被主题切换重写：盯 body 的 style 属性 ----
+       let styleObserver = null;
+       if (typeof MutationObserver === "function") {
+@@ -534,6 +787,8 @@ window.__ModuleLoader__.load({
+       function cleanup() {
+         if (state.disposed) return;
+         state.disposed = true;
++        stopSettingsMotion();
++        stopSettingsGestures();
+         document.removeEventListener("keydown", onKeyDown, true);
+         document.removeEventListener("touchstart", onTouchStart);
+         document.removeEventListener("touchmove", onTouchMove);
+@@ -554,6 +809,9 @@ window.__ModuleLoader__.load({
+         }
+       }
+ 
++      stopSettingsMotion = setupSettingsMotion();
++      stopSettingsGestures = setupSettingsGestures();
++
+       state.dispose = cleanup;
+       window[GLOBAL_KEY] = state;
+       if (typeof ctx.effect === "function") {

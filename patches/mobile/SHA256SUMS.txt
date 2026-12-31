@@ -1,14 +1,13 @@
 499ec5e88addf167bf435db915ed719e35a88314dcc940a23a3a897cd6b113fa  adapt-1.11.0-compat.patch
 2d76c99f57c55973110905255965fb800aafd275030ec25cedcc4ed10f5b1eef  maxxing-1.0.9-compat.patch
+30cab684874d8ea5013b508ea33438bc8aa022e3f4b8104986415e856a733df5  adapt-1.11.0-fixb-settings-gesture-motion.patch
+881953800664054a68150ed6f0f50aae9a0bc89a660f9503510fe0bba9e979e0  maxxing-1.0.9-fixc-followup.patch
 8c23e609e8d0827c89eddea838c89047311763c91e18a80ee4590dc22f18ee27  LICENSE-adapt-MIT.txt
 b5f223bf6fae4cea74be6727ac8644a220906ecc5fa9cfc6a1c9fe9307eabe23  LICENSE-maxxing-MIT.txt
+5e791d7e7d751bfc0680c7a8a8f55fe48952712d45df35f7d62fc2cf0410180c  README.md
 
-# 应用后的受影响目标文件（不列 _audit/、.npmrc、安装脚本或其他本地独有项）
-1e03cc7076cf4f28580749404035de68fead1eb8c113455314d91293e478db42  B:lib/client.js
-c245eb2871aabc21a6244cd713f72df7120ae50d81837c6f45820d2c44e137eb  B:package.json
-024768af3ddd4219591e0b23e014d4dd3b270f4b47f9bb7c843ed65c14e8039b  C:package.json
-1ae7fe2652bb5fe2911c236456da37c83133ee2f5625e1d919d1e737a88c2cee  C:packages/dsh-mobile-maxxing/client.js
-5407a78d9e3a49c84c009ea9973d5a2658429b95ba036b893c6321687d6a5389  C:packages/dsh-mobile-maxxing/index.js
-768486be666662434905e97c03bf2398f404ff69cb03156f183864ee120a4d14  C:packages/dsh-mobile-maxxing/lib/copy.js
-c2033124fc06db37d78f5bb354fe8eeaaaac1ff755b23d4ad9b9c7bf5b45924e  C:packages/dsh-mobile-maxxing/lib/device-mode.js
-b0770eeaaf34d4d724e3b7139f1148f1572ed7b853e53fddab5a7d64bc74cf88  C:packages/dsh-mobile-maxxing/lib/mobile-ux.js
+# 应用后的目标文件（原 compat 应用结果 + 可选追加补丁结果）
+1e03cc7076cf4f28580749404035de68fead1eb8c113455314d91293e478db42  B:lib/client.js (compat result)
+e70d706e42a259c846b1fee420bb13b0ffbf5005bcce9369f0f4a3225e00e3ae  B+:lib/client.js (compat + adapt follow-up result, 40261 B)
+1ae7fe2652bb5fe2911c236456da37c83133ee2f5625e1d919d1e737a88c2cee  C:packages/dsh-mobile-maxxing/client.js (compat result)
+6a4bb7ae6833cfae38fe0870463d99c34d2814f431944999b8d27562be2e62fd  C+:packages/dsh-mobile-maxxing/client.js (compat + maxxing follow-up result, 856779 B)
