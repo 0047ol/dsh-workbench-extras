@@ -33,11 +33,16 @@ test('new defaults and preferences persist through the same local store', () => 
   assert.equal(ui.read().taskOrder, 'done-last');
   assert.equal(ui.read().branchNotice, true);
   assert.equal(ui.read().pin, true);
-  ui.change({ taskOrder: 'newest', branchNotice: false, jump: 'free', x: 70 });
+  assert.equal(ui.read().groupByVendor, true);
+  assert.equal(ui.read().showCodexContext, false);
+  assert.equal(ui.read().voiceRelease, 'confirm');
+  ui.change({ taskOrder: 'newest', branchNotice: false, jump: 'free', x: 70, groupByVendor: false, voiceRelease: 'confirm' });
   assert.equal(ui.read().taskOrder, 'newest');
   assert.equal(ui.read().branchNotice, false);
   assert.equal(ui.read().jump, 'free');
   assert.equal(ui.read().x, 70);
+  assert.equal(ui.read().groupByVendor, false);
+  assert.equal(ui.read().voiceRelease, 'confirm');
 });
 
 test('only live leaves count, even when earlier work is blocked', () => {
@@ -59,6 +64,51 @@ test('client feature contract: branch, sorting, jump, keyboard header, date and 
   assert.doesNotMatch(clientSource, /https?:\/\//);
 });
 
+test('new workbench feature contract: hold-to-talk, stop feedback, subagent rows, compact strip, brands, reconnect, queue return and resume', () => {
+  // hold-to-talk (mobile): 550ms arm, direct/confirm preference, empty feedback, no browser speech recognition
+  assert.match(clientSource, /function attachHold\(card,readState,actions,sendVoice=\(\)=>actions\.submit\(\)\)\{/);
+  assert.match(clientSource, /\},550\);/);
+  assert.match(clientSource, /voiceRelease:'confirm'/);
+  assert.match(clientSource, /emptyFeedback=new Set\(\[/);
+  assert.match(clientSource, /cw-voice-toast/);
+  assert.match(clientSource, /data-cw-stop-feedback/);
+  // stop feedback: aria-label + parent childList observation, 4s safety cap, no success text
+  assert.match(clientSource, /if\(b\.parentNode\)stopObserver\.observe\(b\.parentNode,\{childList:true\}\)/);
+  assert.match(clientSource, /setTimeout\(clear,4000\)/);
+  assert.match(clientSource, /button\[data-cw-stop-feedback\]/);
+  // subagent activity rows 36px on mobile overlay, without session-specific activity ids
+  assert.match(clientSource, /\[data-session-panel=overlay\] \[data-session-panel-activities="subagents"\][^\n]*min-height:36px!important/);
+  assert.match(clientSource, /\[data-activity-actions\] button/);
+  // compact goal/task strip with long-title ellipsis and an always-visible expand arrow
+  assert.match(clientSource, /\.cw-strip\{/);
+  assert.match(clientSource, /\.cw-expand-icon/);
+  assert.match(clientSource, /data-both/);
+  assert.match(clientSource, /@container \(max-width:620px\)/);
+  // model menu grouping is display-only and can be turned off
+  assert.match(clientSource, /groupByVendor:true/);
+  assert.match(clientSource, /function cwbBrandsInstall\(/);
+  // reconnect notice reuses the native indicator; queue return edits/removes via host APIs
+  assert.match(clientSource, /function installReconnectNotice\(/);
+  assert.match(clientSource, /data-cw-conn/);
+  assert.match(clientSource, /function mountQueueReturn\(/);
+  assert.match(clientSource, /session\.updateQueue\(item\.id,\{kind:'remove'\}\)/);
+  assert.match(clientSource, /data-cw-restore/);
+  // suspended/main session recheck is gated and reads at most one message
+  assert.match(clientSource, /function installResume\(/);
+  assert.match(clientSource, /remote\.session\.events\(\{address:\{kind:'session',sessionId:id\},maxMessages:1\}\)/);
+});
+
+test('privacy contract: no session-specific activity ids, user paths, URLs, credentials or browser speech recognition in client', () => {
+  assert.doesNotMatch(clientSource, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  assert.doesNotMatch(clientSource, /data-activity-status="inactive"/);
+  assert.doesNotMatch(clientSource, /SpeechRecognition|webkitSpeechRecognition|interimResults|voicePreview/);
+  assert.doesNotMatch(clientSource, /https?:\/\//);
+  assert.doesNotMatch(clientSource, /(?:[A-Za-z]:\\|\\\\Users\\|\/Users\/)/);
+  assert.doesNotMatch(clientSource, /(?:gho_|github_pat_|Bearer\s+[A-Za-z0-9._-]{12,}|api[_-]?key\s*[:=]\s*["'][^"']+)/i);
+  // hold-to-talk only drives the user's native DSH voice input; it does not add a second recognizer
+  assert.doesNotMatch(clientSource, /fetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon/);
+});
+
 test('boot HTML transform is marked, idempotent, theme-aware and local-only', () => {
   const sample = '<!doctype html><html><head><meta charset="utf-8"><meta name="apple-mobile-web-app-capable" content="yes"></head><body><div id="root"></div><script src="./app.js"></script></body></html>';
   const once = transformBootHtml(sample);
@@ -69,11 +119,18 @@ test('boot HTML transform is marked, idempotent, theme-aware and local-only', ()
   assert.match(once, /id="dsh-boot-splash"/);
   assert.match(once, /id="dsh-boot-restore"/);
   assert.match(once, /id="dsh-boot-script"/);
+  assert.match(once, /class="dsh-boot-spinner"/);
+  assert.match(once, /id="dsh-boot-meta"/);
   assert.doesNotMatch(once, /https?:\/\//);
   assert.equal((once.match(/<!--dsh-boot-zh-->/g) || []).length, 1);
   assert.equal(transformBootHtml(once), once);
   assert.equal((once.match(/rel="apple-touch-startup-image"/g) || []).length, 2);
   assert.ok(once.includes('<div id="root"></div><script src="./app.js"></script>'));
+  const withViewport = transformBootHtml('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div></body></html>');
+  assert.match(withViewport, /content="width=device-width, initial-scale=1, viewport-fit=cover"/);
+  assert.match(withViewport, /name="theme-color"[^>]*data-dsh-boot-theme-color/);
+  assert.match(withViewport, /apple-mobile-web-app-status-bar-style/);
+  assert.equal(transformBootHtml(withViewport), withViewport);
 });
 
 test('host registers index tap and two exact same-origin image routes', () => {
@@ -108,6 +165,15 @@ test('host registers index tap and two exact same-origin image routes', () => {
   const bad = { status: 0, headers: {}, writeHead(status, headers) { this.status = status; this.headers = headers || {}; }, end() {} };
   image.handler({ method: 'POST' }, bad);
   assert.equal(bad.status, 405);
+});
+
+test('host startup deferral is same-origin, limited to two nonessential catalog reads and never inspects bodies', () => {
+  assert.match(hostSource, /target\.origin!==location\.origin/);
+  assert.match(hostSource, /'\.\/api\/pluginInventory\/list'/);
+  assert.match(hostSource, /'\.\/open-in-app\/apps'/);
+  assert.match(hostSource, /No request\s*\n?\s*\* bodies or responses are inspected or cached/);
+  assert.match(hostSource, /setTimeout\(release,4500\)/);
+  assert.doesNotMatch(hostSource, /https?:\/\//);
 });
 
 test('package files cover every runtime asset and docs, with no local-only extras', () => {

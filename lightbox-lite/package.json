@@ -1,0 +1,40 @@
+{
+  "name": "@local/lightbox-lite",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "轻量看图：在现有图片预览中加入底部缩略图、左右翻页、滚轮或双指缩放与拖动，仅浏览当前区域已加载的图片。",
+  "license": "MIT",
+  "icon": "./icon.svg",
+  "scripts": {
+    "test": "node --test check.test.js"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

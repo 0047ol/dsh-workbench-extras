@@ -1,10 +1,20 @@
 # DSH Workbench Extras
 
-Four independent examples for DeepSeek Harness Web **0.3.0-rc.4**. Not an official distribution. No npm install, build step, provider configuration or API key required. AI-assisted implementation; review it before use. Three are client-only; `compact-workbench` also includes a small optional Web host hook for its Chinese boot surface and two startup images.
+Independent extensions for DeepSeek Harness Web **0.3.0-rc.4**. Not an official distribution. AI-assisted implementation; review it before use. Install only the folders you need. The optional transcription provider needs separate credentials; none are bundled.
 
 ## 界面增强 · [compact-workbench](./compact-workbench)
 
-工作区多置顶、分支创建提示、任务排序、精简目标与时间线、回到底部按钮位置与拖动、目录选择器底栏；手机页头/键盘态、额度日期筛选、编辑时隐藏 composer；宿主中文启动界面、恢复遮罩和 428×926@3x 明暗启动图。只影响当前浏览器显示，不修改任务执行或服务端排序。此子目录采用 MIT 许可。
+工作区多置顶、分支提示、精简目标与时间线、可拖动的回到底部按钮、模型按厂商分组、手机键盘与历史消息编辑适配。分组只改变菜单呈现，原渠道仍用于模型选择。手机长按语音复用原生录音入口，使用前请检查松手发送或编辑偏好。
+
+恢复已有会话时，启动脚本短暂延后两项同源目录读取（插件清单、文件打开方式），不缓存聊天记录。切回前台会检查当前会话进度。使用内部接口的部分仅针对上述版本，升级前请在独立环境验证。
+
+## 图片预览 · [lightbox-lite](./lightbox-lite)
+
+在现有图片预览中加入底部缩略图、左右滑动、滚轮和双指缩放。放大后拖动图片不会切换；双击或按 `0` 复位。图片组仅包含当前区域中已经加载的图片，不扫描历史记录或建立服务器相册。
+
+## 第三方语音识别 · [compatible-asr](./compatible-asr)
+
+需要启用 DSH 官方语音输入。配置兼容的 `/audio/transcriptions` 地址、模型和独立凭据后，在语音输入中选择该服务。只在结束录音后提交完整音频，不提供实时字幕。音频会发送到你配置的服务，可能产生费用；使用前请核对目的地址和计费规则。移除前先切回其他识别服务。
 
 ## 侧栏固定记忆 · [sidebar-pin-memory](./sidebar-pin-memory)
 
@@ -26,14 +36,14 @@ Four independent examples for DeepSeek Harness Web **0.3.0-rc.4**. Not an offici
 
 ## 试用与移除 / Try locally
 
-从源码检出本项目，在独立测试 profile 的插件管理器中以本地目录添加需要的子目录（不是仓库根目录），按需启用。四个目录可以独立使用，勿重复安装同名插件。移除时先在插件管理器停用并移除，再清理本地检出。`private: true` 防止误发 npm，不影响阅读源码。`compact-workbench` 的 `index.js` 是可选 Web 宿主半，只挂载 `tapIndex` 与两个同源精确 PNG 路由，不修改安装目录。
+从源码检出本项目，在独立测试 profile 的插件管理器中以本地目录添加需要的子目录（不是仓库根目录），按需启用。勿重复安装同名插件。移除时先在插件管理器停用并移除，再清理本地检出。`private: true` 防止误发 npm，不影响阅读源码。`compact-workbench` 的 `index.js` 挂载 `tapIndex` 与两个同源精确 PNG 路由，不修改安装目录。
 
 These examples use version-specific internal slot, store and navigation structures. They do not patch the DSH installation. Re-check compatibility before upgrading; use a disposable profile first. The sidebar example stores unpinned IDs per browser origin; the update example reuses the host's registry checks, not a separate updater.
 
 ### Offline tests
 
 ```sh
-node --test hide-stall-launcher/check.test.js compact-workbench/check.test.js sidebar-pin-memory/check.test.js plugin-page-updates/check.test.js
+node --test hide-stall-launcher/check.test.js compact-workbench/check.test.js sidebar-pin-memory/check.test.js plugin-page-updates/check.test.js lightbox-lite/check.test.js compatible-asr/test/*.test.mjs
 ```
 
 These are isolated store/loader tests, not a replacement for the browser checks above.
