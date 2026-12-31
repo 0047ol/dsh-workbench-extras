@@ -4,7 +4,7 @@
 881953800664054a68150ed6f0f50aae9a0bc89a660f9503510fe0bba9e979e0  maxxing-1.0.9-fixc-followup.patch
 8c23e609e8d0827c89eddea838c89047311763c91e18a80ee4590dc22f18ee27  LICENSE-adapt-MIT.txt
 b5f223bf6fae4cea74be6727ac8644a220906ecc5fa9cfc6a1c9fe9307eabe23  LICENSE-maxxing-MIT.txt
-5e791d7e7d751bfc0680c7a8a8f55fe48952712d45df35f7d62fc2cf0410180c  README.md
+63150431751b84e734d97b001ecb01bc65e7989eb2f7db5fde627056c3be0804  README.md
 
 # 应用后的目标文件（原 compat 应用结果 + 可选追加补丁结果）
 1e03cc7076cf4f28580749404035de68fead1eb8c113455314d91293e478db42  B:lib/client.js (compat result)
