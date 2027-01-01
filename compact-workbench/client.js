@@ -700,7 +700,30 @@ function installReconnectNotice(){
     window.addEventListener('click',onClick,true);
     return ()=>{disposed=true;unsubscribe();window.removeEventListener('click',onClick,true);if(pending){clearTimeout(pending.timer);pending=null}setBranchNote(null)};
   }
+  function installMessageClocks(){
+    const selector='div[data-clock] span:is([class*="_timeStart"],[class*="_timeEnd"]),[data-dsh-easyrewrite="user"] span.dbe-time';
+    const mobile=matchMedia('(max-width:767px)');
+    function stamp(el){
+      const m=el.textContent.trim().match(/^(?:(\d{4})[年/-]\s*)?(\d{1,2})[月/-]\s*(\d{1,2})日?\s+(\d{1,2}:\d\d)$/);
+      if(!m){el.removeAttribute('data-cw-clock');el.removeAttribute('data-cw-short');return}
+      const value=(m[1]?m[1]+'/':'')+m[2].padStart(2,'0')+'/'+m[3].padStart(2,'0')+' '+m[4];
+      if(el.dataset.cwClock!==value)el.dataset.cwClock=value;
+      const short=m[1]?value.slice(2):value;
+      if(el.dataset.cwShort!==short)el.dataset.cwShort=short;
+    }
+    const observer=new MutationObserver(records=>{
+      for(const r of records){
+        const el=r.target.nodeType===3?r.target.parentElement:r.target;
+        if(el?.matches?.(selector))stamp(el);
+        for(const n of r.addedNodes)if(n.nodeType===1){if(n.matches(selector))stamp(n);else if(n.childElementCount)n.querySelectorAll(selector).forEach(stamp)}
+      }
+    });
+    function clear(){observer.disconnect();document.querySelectorAll('[data-cw-clock]').forEach(el=>{el.removeAttribute('data-cw-clock');el.removeAttribute('data-cw-short')})}
+    function sync(){if(!mobile.matches)return clear();document.querySelectorAll(selector).forEach(stamp);observer.observe(document.body,{subtree:true,childList:true,characterData:true})}
+    sync();mobile.addEventListener('change',sync);return ()=>{mobile.removeEventListener('change',sync);clear()};
+  }
   function install(){
+    const stopClocks=installMessageClocks();
     const style=document.createElement('style');document.head.append(style);
     function paint(){const d=prefs,x=d.jump==='left'?0:d.jump==='right'?100:d.jump==='free'?num(+d.x,0,100):50;
       const taskTree='.dsh-timeline .timeline-task-tree :is(ul.timeline-tasks,ul.timeline-tasks ul)';
@@ -759,7 +782,9 @@ function installReconnectNotice(){
       .cw-branch-note{position:fixed;top:40px;left:50%;z-index:1100;pointer-events:none;display:flex;align-items:center;gap:10px;width:max-content;max-width:min(640px,calc(100vw - 48px));padding:12px 16px;border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-toast-bg);color:var(--dsw-alias-toast-label);font-size:14px;line-height:22px;box-shadow:var(--dsw-shadow-lv3);transform:translateX(-50%);animation:cw-branch-in 160ms ease-out}
       .cw-branch-note>*{flex:none}.cw-branch-text{min-width:0;flex:1 1 auto}.cw-branch-warn{display:inline-flex;color:var(--dsw-alias-state-warn-label)}
       .cw-branch-spin{display:block;width:16px;height:16px;transform-origin:center;animation:cw-branch-spin 900ms linear infinite}
-      html[data-rdsh-device-mode="mobile"] .rdsh-mux-settings-row [class*="_panelGlyph"]>svg{transform:scale(1.16);transform-origin:center}
+      html[data-rdsh-device-mode="mobile"] .rdsh-mux-settings-row [class*="_panelGlyph"]>svg{transform:scale(1.16);transform-origin:center;stroke-width:.8}
+      html[data-rdsh-device-mode="mobile"] [data-rdsh-settings-row] svg[viewBox="0 0 16 16"]>circle[cy="8"]+path[d^="M6.9 1.9"]{transform:translateY(.62px)}
+      html[data-rdsh-device-mode=mobile] [data-sidebar-workspace-header] button.dsh-sd-multi-toggle svg{stroke-width:1.15!important;transform:scale(.91);transform-origin:center}
       html[data-rdsh-device-mode="mobile"] body>[role="alert"]:has([data-rdsh-notice-icon]){padding:4px 10px 4px 14px!important;max-width:calc(100vw - 24px)!important}
       html[data-rdsh-device-mode="mobile"] body>[role="alert"]:has([data-rdsh-notice-icon])>span:last-child{gap:10px;overflow-wrap:anywhere;line-height:1.45}
       html[data-rdsh-device-mode="mobile"] body>[role="alert"]:has([data-rdsh-notice-icon]) button{border:0!important;box-shadow:none!important;min-width:44px;min-height:44px;white-space:nowrap;padding:0 6px!important;background:transparent!important;font-weight:500}
@@ -906,6 +931,11 @@ function installReconnectNotice(){
         html[data-rdsh-device-mode=mobile] [data-rdsh-header-title]{font-size:16px!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         html[data-rdsh-device-mode=mobile] :is([data-sidebar-opener],[data-session-panel-toggle],[data-rdsh-header] button,[data-dockkit-strip] button,[data-rdsh-add]) svg{width:18px!important;height:18px!important}
         html[data-rdsh-device-mode=mobile] button[data-session-panel-toggle]{min-width:36px!important;min-height:34px!important;font-size:14px!important}
+        /* Keep the 34px hit target, but align the conversation row to the drawer's 25px centre. */
+        html[data-rdsh-device-mode=mobile]:not([data-rdsh-keyboard]) header[data-window-drag] [class*="_titleRow"]:has(nav[class*="_crumbs"]){align-self:start;align-items:center;min-height:30px}
+        html[data-rdsh-device-mode=mobile]:not([data-rdsh-keyboard]) header[data-window-drag] [class*="_titleRow"] button[data-session-panel-toggle]{margin-block:-2px!important}
+        html[data-rdsh-device-mode=mobile] header[data-window-drag] nav[class*="_crumbs"] :is([class*="_crumbSeg"],[class*="_switcherTrigger"]){align-items:center!important}
+        html[data-rdsh-device-mode=mobile] header[data-window-drag] nav[class*="_crumbs"] :is(button[class*="_crumb"],[class*="_crumbSep"],[class*="_switcherTitle"],[class*="_switcherTrigger"],[class*="_crumbCurrent"]){font-family:inherit!important;line-height:20px!important}
         html[data-rdsh-device-mode=mobile] button[data-session-panel-toggle] [class*="_count"]{font-size:14px!important}
         html[data-rdsh-device-mode=mobile] button[data-session-panel-toggle] > [class*="_glow"]{inset:4px 3px!important;border-radius:7px!important}
         html[data-rdsh-device-mode=mobile] [data-dockkit-tab]{min-height:34px!important}
@@ -1126,6 +1156,32 @@ html[data-rdsh-device-mode="mobile"] [data-composer-card] [class*="_trailing"] b
   background:transparent!important;background-color:transparent!important;box-shadow:none!important;border:0!important;
   color:var(--dsw-alias-label-secondary,#666)!important;opacity:1!important
 }
+    @media(max-width:767px){
+      html body :is(div[data-clock],[data-dsh-easyrewrite=user] div:has(>span.dbe-time)){
+        --cw-action:clamp(24px,calc(12vw - 20px),36px);--cw-meta:13px;
+        flex-wrap:nowrap!important;align-items:center!important;gap:0!important;min-width:0;max-width:100%;white-space:nowrap!important;
+        overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;
+      }
+      html body :is(div[data-clock],[data-dsh-easyrewrite=user] div:has(>span.dbe-time))::-webkit-scrollbar{display:none}
+      html body :is(div[data-clock],[data-dsh-easyrewrite=user] div:has(>span.dbe-time)) :is(button:not([data-dsh-turn-rate]),.dbe-pager-btn):not([data-dsh-easyrewrite$="capsule"] button):not([role=dialog] button){
+        display:inline-flex!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;
+        min-width:var(--cw-action)!important;width:var(--cw-action)!important;flex:0 0 var(--cw-action)!important;height:40px!important;padding:0!important;margin:0!important;
+      }
+      html body :is(div[data-clock],[data-dsh-easyrewrite=user] div:has(>span.dbe-time)) button:not([data-dsh-turn-rate]) svg:not([data-dsh-easyrewrite$="capsule"] svg){width:16px!important;height:16px!important;flex:none!important}
+      html body div[data-clock] :is([class*="_endInfo"],[data-dsh-easyrewrite=version-pager]){flex:none!important;align-items:center!important;gap:0!important;margin:0!important;padding:0!important}
+      html body div[data-clock] [class*="_endInfo"]{gap:8px!important;margin-inline-start:4px!important}
+      html body div[data-clock] .dqs-rate-seat button[data-dsh-turn-rate]{margin:0!important;padding:0!important;min-width:0!important;width:auto!important;height:40px!important}
+      html body :is(div[data-clock],[data-dsh-easyrewrite=user] div:has(>span.dbe-time)) :is(.dbe-time,[class*="_timeStart"],[class*="_timeEnd"],.dqs-phone-cost,.dqs-phone-cost *,[data-dsh-easyrewrite=version-pager]>span:not([data-dsh-easyrewrite])){
+        font:400 var(--cw-meta)/20px system-ui,sans-serif!important;color:var(--dsw-alias-label-tertiary)!important;letter-spacing:0!important;font-variant-numeric:tabular-nums!important;white-space:nowrap!important;margin:0!important;padding:0!important;
+      }
+      html body :is(div[data-clock],[data-dsh-easyrewrite=user] div:has(>span.dbe-time)) span[data-cw-clock][data-cw-clock]{display:inline-flex!important;align-items:center;font-size:0!important;flex:none!important}
+      span[data-cw-clock]::after{content:attr(data-cw-clock);font-size:var(--cw-meta)!important;line-height:20px}
+    }
+    @media(max-width:389px){span[data-cw-clock][data-cw-short]::after{content:attr(data-cw-short)}}
+    @media(max-width:359px){
+      html body :is(div[data-clock],[data-dsh-easyrewrite=user] div:has(>span.dbe-time)){--cw-meta:11px;--cw-action:24px}
+      html body div[data-clock] [class*="_endInfo"]{gap:5px!important;margin-inline-start:0!important}
+    }
     @media (pointer:coarse),(hover:none){
       [data-chat-flow] :is([data-clock=start],[data-clock=end]),[data-chat-flow] :is([data-clock=start],[data-clock=end]) :not(input,textarea,[contenteditable]){-webkit-touch-callout:none!important;-webkit-user-select:none!important;user-select:none!important}
       [data-chat-flow] [data-clock=end] .dqs-rate-seat button[data-dsh-turn-rate], [data-chat-flow] [data-clock=end] .dqs-rate-seat{background:transparent!important;box-shadow:none!important;text-shadow:none!important;-webkit-tap-highlight-color:transparent;color:var(--dsw-alias-label-tertiary)!important}
@@ -1188,7 +1244,7 @@ html[data-rdsh-device-mode="mobile"] [data-composer-card] [class*="_trailing"] b
       const label=el.getAttribute('aria-label');if(label){el.title=label;hinted={el,label}}
     }
     const events={pointerover:showHint,pointerdown:e=>{clearHint();interrupt();start(e)},wheel:interrupt,touchstart:interrupt,keydown:interrupt,selectstart,contextmenu,pointermove:move,pointerup:end,pointercancel:end,click:suppress,storage:sync};for(const [k,v]of Object.entries(events))window.addEventListener(k,v,true);paint();const off=sub(paint);
-    return ()=>{clearHint();interrupt();off();style.remove();for(const [k,v]of Object.entries(events))window.removeEventListener(k,v,true)};
+    return ()=>{stopClocks();clearHint();interrupt();off();style.remove();for(const [k,v]of Object.entries(events))window.removeEventListener(k,v,true)};
   }
   return {inject:['slots'],apply(ctx){ctx.inject(['sessions'],(scope)=>{scope.effect(()=>{queueSessions=scope.sessions;return ()=>{if(queueSessions===scope.sessions)queueSessions=null}});scope.effect(()=>installBranch(scope));scope.inject(['remote','remote.session'],api=>api.effect(()=>installResume(api)))});ctx.effect(install);ctx.effect(installInteractionGuards);ctx.effect(installReconnectNotice);ctx.effect(cwbBrandsInstall);ctx.effect(()=>cwbBrandSlot(ctx));for(const [name,id,component] of [['shell.overlay','compact-pins',Pins],['shell.overlay','compact-branch-note',BranchNote],['conversation.composer.dock','compact-task-controls',Dock],['settings.section','compact-workbench',Settings],['settings.section.icon','compact-workbench',()=>icon('IconSettingsOutlineRegular','M2 4h12M2 8h12M2 12h12')]])ctx.slots.inject(name,()=>ctx.slots.register({name,id,order:name==='settings.section'?690:10,label:'界面增强'},component));}};
 }});

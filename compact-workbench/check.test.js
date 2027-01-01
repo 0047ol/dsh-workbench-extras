@@ -98,6 +98,73 @@ test('new workbench feature contract: hold-to-talk, stop feedback, subagent rows
   assert.match(clientSource, /remote\.session\.events\(\{address:\{kind:'session',sessionId:id\},maxMessages:1\}\)/);
 });
 
+test('mobile message clocks normalize both date formats and restore the original on resize', () => {
+  const start = clientSource.indexOf('function installMessageClocks(){');
+  const source = clientSource.slice(start, clientSource.indexOf('function install(){', start));
+  const nodes = ['2026年12月31日 23:50', '2026/12/31 23:50', '1/2 09:31', '09:31'].map(textContent => ({
+    textContent, dataset: {}, matches: () => true,
+    removeAttribute(name) { delete this.dataset[name === 'data-cw-short' ? 'cwShort' : 'cwClock']; },
+  }));
+  let sync, mutate;
+  const media = { matches: true, addEventListener(_, fn) { sync = fn; }, removeEventListener() { sync = null; } };
+  class Observer { constructor(fn) { mutate = fn; } observe() {} disconnect() {} }
+  const stop = Function('document', 'matchMedia', 'MutationObserver', source + ';return installMessageClocks()')(
+    { querySelectorAll: () => nodes, body: {} }, () => media, Observer,
+  );
+  assert.deepEqual(nodes[0].dataset, { cwClock: '2026/12/31 23:50', cwShort: '26/12/31 23:50' });
+  assert.deepEqual(nodes[1].dataset, nodes[0].dataset);
+  assert.equal(nodes[2].dataset.cwClock, '01/02 09:31');
+  assert.deepEqual(nodes[3].dataset, {});
+  nodes[1].textContent = '10:30';
+  mutate([{ target: nodes[1], addedNodes: [] }]);
+  assert.deepEqual(nodes[1].dataset, {});
+  media.matches = false; sync();
+  assert.deepEqual(nodes[0].dataset, {});
+  assert.equal(nodes[0].textContent, '2026年12月31日 23:50');
+  stop(); assert.equal(sync, null);
+});
+
+test('message action bar/date contract: clock attributes via pseudo-element, compact row, short year and cleanup without touching native text', () => {
+  assert.match(clientSource, /function installMessageClocks\(\)\{/);
+  assert.match(clientSource, /const selector='div\[data-clock\] span:is\(\[class\*="_timeStart"\],\[class\*="_timeEnd"\]\),\[data-dsh-easyrewrite="user"\] span\.dbe-time';/);
+  assert.match(clientSource, /el\.textContent\.trim\(\)\.match\(/); // reads native text only
+  assert.match(clientSource, /el\.dataset\.cwClock=value/);
+  assert.match(clientSource, /el\.dataset\.cwShort=short/);
+  assert.match(clientSource, /el\.removeAttribute\('data-cw-clock'\);el\.removeAttribute\('data-cw-short'\)/);
+  assert.match(clientSource, /const stopClocks=installMessageClocks\(\);/);
+  assert.match(clientSource, /return \(\)=>\{stopClocks\(\);clearHint\(\)/);
+  // text is rendered by ::after from attributes; native textContent is never assigned
+  const clocksBody = clientSource.slice(
+    clientSource.indexOf('function installMessageClocks(){'),
+    clientSource.indexOf('function install(){', clientSource.indexOf('function installMessageClocks(){')),
+  );
+  assert.ok(clocksBody.length > 200);
+  assert.doesNotMatch(clocksBody, /\.textContent\s*=|\.innerText\s*=|textContent\s*\+=/);
+  assert.match(clientSource, /span\[data-cw-clock\]::after\{content:attr\(data-cw-clock\)/);
+  assert.match(clientSource, /--cw-action:clamp\(24px,calc\(12vw - 20px\),36px\);--cw-meta:13px;/);
+  assert.match(clientSource, /overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;/);
+  assert.match(clientSource, /min-width:var\(--cw-action\)!important;width:var\(--cw-action\)!important;flex:0 0 var\(--cw-action\)!important;height:40px!important/);
+  assert.match(clientSource, /button:not\(\[data-dsh-turn-rate\]\) svg:not\(\[data-dsh-easyrewrite\$="capsule"\] svg\)\{width:16px!important;height:16px!important;flex:none!important\}/);
+  assert.match(clientSource, /div\[data-clock\] \[class\*="_endInfo"\]\{gap:8px!important;margin-inline-start:4px!important\}/);
+  assert.match(clientSource, /@media\(max-width:389px\)\{span\[data-cw-clock\]\[data-cw-short\]::after\{content:attr\(data-cw-short\)\}\}/);
+  assert.match(clientSource, /@media\(max-width:359px\)\{/);
+  assert.match(clientSource, /--cw-meta:11px;--cw-action:24px/);
+  assert.match(clientSource, /div\[data-clock\] \[class\*="_endInfo"\]\{gap:5px!important;margin-inline-start:0!important\}/);
+});
+
+test('sidebar icon and title centering contract', () => {
+  // sidebar icons: lighter stroke / nudge / multi-toggle scale
+  assert.match(clientSource, /\.rdsh-mux-settings-row \[class\*="_panelGlyph"\]>svg\{transform:scale\(1\.16\);transform-origin:center;stroke-width:\.8\}/);
+  assert.match(clientSource, /\[data-rdsh-settings-row\] svg\[viewBox="0 0 16 16"\]>circle\[cy="8"\]\+path\[d\^="M6\.9 1\.9"\]\{transform:translateY\(\.62px\)\}/);
+  assert.match(clientSource, /\[data-sidebar-workspace-header\] button\.dsh-sd-multi-toggle svg\{stroke-width:1\.15!important;transform:scale\(\.91\);transform-origin:center\}/);
+  // title row stays 34px hit target but aligns with the drawer's 25px centre
+  assert.match(clientSource, /header\[data-window-drag\] \[class\*="_titleRow"\]:has\(nav\[class\*="_crumbs"\]\)\{align-self:start;align-items:center;min-height:30px\}/);
+  assert.match(clientSource, /button\[data-session-panel-toggle\]\{margin-block:-2px!important\}/);
+  assert.match(clientSource, /header\[data-window-drag\] nav\[class\*="_crumbs"\] :is\(\[class\*="_crumbSeg"\],\[class\*="_switcherTrigger"\]\)\{align-items:center!important\}/);
+  assert.match(clientSource, /\[class\*="_crumbCurrent"\]\)\{font-family:inherit!important;line-height:20px!important\}/);
+  assert.match(clientSource, /:not\(\[data-rdsh-keyboard\]\) header\[data-window-drag\]/);
+});
+
 test('privacy contract: no session-specific activity ids, user paths, URLs, credentials or browser speech recognition in client', () => {
   assert.doesNotMatch(clientSource, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
   assert.doesNotMatch(clientSource, /data-activity-status="inactive"/);
@@ -107,6 +174,8 @@ test('privacy contract: no session-specific activity ids, user paths, URLs, cred
   assert.doesNotMatch(clientSource, /(?:gho_|github_pat_|Bearer\s+[A-Za-z0-9._-]{12,}|api[_-]?key\s*[:=]\s*["'][^"']+)/i);
   // hold-to-talk only drives the user's native DSH voice input; it does not add a second recognizer
   assert.doesNotMatch(clientSource, /fetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon/);
+  // Voice input must default to confirmation.
+  assert.doesNotMatch(clientSource, /voiceRelease:'direct'/);
 });
 
 test('boot HTML transform is marked, idempotent, theme-aware and local-only', () => {
