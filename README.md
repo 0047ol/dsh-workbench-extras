@@ -43,7 +43,7 @@ These examples use version-specific internal slot, store and navigation structur
 ### Offline tests
 
 ```sh
-node --test hide-stall-launcher/check.test.js compact-workbench/check.test.js sidebar-pin-memory/check.test.js plugin-page-updates/check.test.js lightbox-lite/check.test.js compatible-asr/test/*.test.mjs
+node --test hide-stall-launcher/check.test.js compact-workbench/check.test.js compact-workbench/mobile.test.js sidebar-pin-memory/check.test.js plugin-page-updates/check.test.js lightbox-lite/check.test.js compatible-asr/test/*.test.mjs
 ```
 
 These are isolated store/loader tests, not a replacement for the browser checks above.

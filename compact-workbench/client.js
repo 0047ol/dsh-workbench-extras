@@ -467,6 +467,88 @@ function installReconnectNotice(){
     document.addEventListener('visibilitychange',change);window.addEventListener('pageshow',change);window.addEventListener('online',change);
     return ()=>{disposed=true;clearTimeout(timer);document.removeEventListener('visibilitychange',change);window.removeEventListener('pageshow',change);window.removeEventListener('online',change)};
   }
+  // Session navigation is a reading action. A drawer may restore its previous
+  // focus before React commits the new session; the terminal can focus later.
+  function installSwitchFocus(current){
+    const mobile=()=>document.documentElement.dataset.rdshDeviceMode==='mobile'||
+      matchMedia('(pointer:coarse) and (max-width:767px)').matches||
+      /iPhone|iPod|iPad|Android/i.test(navigator.userAgent);
+    const editor='[data-conversation-variant="main"] [data-composer-input]',
+      terminal='textarea.xterm-helper-textarea', fields=editor+','+terminal;
+    let previous=current.getSnapshot().key,until=0,composing=null;
+    function dismiss(el){
+      if(el!==composing&&el===document.activeElement&&el?.matches?.(fields))el.blur();
+    }
+    function arm(){
+      if(!mobile())return;
+      until=performance.now()+1200;
+      dismiss(document.activeElement);
+    }
+    function switched(){
+      const next=current.getSnapshot().key;
+      if(!next||next===previous)return;
+      const changing=!!previous;previous=next;
+      if(changing)arm();
+    }
+    function intent(e){
+      if(e.type==='compositionend'){if(e.target===composing)composing=null;return}
+      if(e.type==='compositionstart'){composing=e.target;until=0;return}
+      if(e.type==='keydown'){until=0;return}
+      const el=e.target;
+      if(el.closest?.('[data-composer-card],[data-cw-restore],.xterm,[data-composer-input]')){until=0;return}
+      if(e.type!=='click'||!previous)return;
+      const row=el.closest?.('[data-row-key^="session:"]');
+      if(row&&row.dataset.rowKey!=='session:'+previous&&!el.closest('button,[role="menuitem"],input,[data-session-menu]'))arm();
+      else if(el.closest?.('nav[class*="_crumbs"] button[class*="_crumb"]'))arm();
+    }
+    function focus(e){if(performance.now()<until&&mobile())dismiss(e.target)}
+    const events=['pointerdown','touchstart','mousedown','click','keydown','compositionstart','compositionend'];
+    const off=current.subscribe(switched);
+    for(const type of events)window.addEventListener(type,intent,true);
+    window.addEventListener('focus',focus,true);
+    return ()=>{off();for(const type of events)window.removeEventListener(type,intent,true);window.removeEventListener('focus',focus,true);composing=null;until=0};
+  }
+  // rc.4 registers one shared settings shell for the sidebar and keyboard.
+  // Use its open action, not the translated account-menu item or a toggle.
+  function installMobileSettings(ctx){
+    const row=el=>el?.closest?.('nav button[data-rdsh-settings-row],nav button.rdsh-mux-settings-row');
+    const mobile=()=>document.documentElement.dataset.rdshDeviceMode==='mobile';
+    let tap=null,timer=0;
+    function open(button){
+      if(!button?.isConnected||button.disabled||button.closest('[inert]')||!mobile())return false;
+      try{
+        const shell=ctx.slots.entries('sidebar.settings').find(entry=>entry.children?.['settings.launcher']);
+        const store=shell?.store?.create?.();
+        if(typeof store?.actions?.open!=='function')return false;
+        if(!document.querySelector('[data-shortcut-modal="settings"]'))store.actions.open();
+        return true;
+      }catch{return false} // Leave the original handler available for other shells.
+    }
+    function cancel(){tap=null;clearTimeout(timer);timer=0}
+    function click(e){
+      const button=row(e.target);if(!button)return;
+      cancel();
+      if(!e.defaultPrevented&&open(button)){e.preventDefault();e.stopImmediatePropagation()}
+    }
+    // Overscroll guards can cancel the synthesized click even on a tiny move.
+    function start(e){
+      cancel();const button=row(e.target);
+      if(!button||!mobile()||e.touches.length!==1)return;
+      const p=e.touches[0];tap={button,id:p.identifier,x:p.clientX,y:p.clientY,time:performance.now()};
+    }
+    function moved(p){return !p||p.identifier!==tap.id||Math.hypot(p.clientX-tap.x,p.clientY-tap.y)>8}
+    function move(e){if(tap&&(e.touches.length!==1||moved(e.touches[0])))cancel()}
+    function end(e){
+      if(!tap)return;
+      const p=e.changedTouches[0],{button,time}=tap;
+      const ok=!e.touches.length&&!moved(p)&&performance.now()-time<500;
+      cancel();if(!ok||row(document.elementFromPoint(p.clientX,p.clientY))!==button)return;
+      timer=setTimeout(()=>{timer=0;if(!document.hidden&&row(document.elementFromPoint(p.clientX,p.clientY))===button)open(button)},180);
+    }
+    const events={click,touchstart:start,touchmove:move,touchend:end,touchcancel:cancel};
+    for(const [type,fn] of Object.entries(events))window.addEventListener(type,fn,{capture:true,passive:type!=='click'});
+    return ()=>{cancel();for(const [type,fn] of Object.entries(events))window.removeEventListener(type,fn,true)};
+  }
   function installInteractionGuards(){
     const edit='[data-dsh-easyrewrite="user-editing"]',root=document.documentElement,vv=window.visualViewport;
     let field,frame=0,hold=0,stopBtn,timer;
@@ -1246,5 +1328,8 @@ html[data-rdsh-device-mode="mobile"] [data-composer-card] [class*="_trailing"] b
     const events={pointerover:showHint,pointerdown:e=>{clearHint();interrupt();start(e)},wheel:interrupt,touchstart:interrupt,keydown:interrupt,selectstart,contextmenu,pointermove:move,pointerup:end,pointercancel:end,click:suppress,storage:sync};for(const [k,v]of Object.entries(events))window.addEventListener(k,v,true);paint();const off=sub(paint);
     return ()=>{stopClocks();clearHint();interrupt();off();style.remove();for(const [k,v]of Object.entries(events))window.removeEventListener(k,v,true)};
   }
-  return {inject:['slots'],apply(ctx){ctx.inject(['sessions'],(scope)=>{scope.effect(()=>{queueSessions=scope.sessions;return ()=>{if(queueSessions===scope.sessions)queueSessions=null}});scope.effect(()=>installBranch(scope));scope.inject(['remote','remote.session'],api=>api.effect(()=>installResume(api)))});ctx.effect(install);ctx.effect(installInteractionGuards);ctx.effect(installReconnectNotice);ctx.effect(cwbBrandsInstall);ctx.effect(()=>cwbBrandSlot(ctx));for(const [name,id,component] of [['shell.overlay','compact-pins',Pins],['shell.overlay','compact-branch-note',BranchNote],['conversation.composer.dock','compact-task-controls',Dock],['settings.section','compact-workbench',Settings],['settings.section.icon','compact-workbench',()=>icon('IconSettingsOutlineRegular','M2 4h12M2 8h12M2 12h12')]])ctx.slots.inject(name,()=>ctx.slots.register({name,id,order:name==='settings.section'?690:10,label:'界面增强'},component));}};
+  return {inject:['slots'],apply(ctx){
+    ctx.effect(()=>installMobileSettings(ctx));
+    ctx.inject(['uiSession'],scope=>scope.effect(()=>installSwitchFocus(scope.uiSession.adapter.current)));
+    ctx.inject(['sessions'],(scope)=>{scope.effect(()=>{queueSessions=scope.sessions;return ()=>{if(queueSessions===scope.sessions)queueSessions=null}});scope.effect(()=>installBranch(scope));scope.inject(['remote','remote.session'],api=>api.effect(()=>installResume(api)))});ctx.effect(install);ctx.effect(installInteractionGuards);ctx.effect(installReconnectNotice);ctx.effect(cwbBrandsInstall);ctx.effect(()=>cwbBrandSlot(ctx));for(const [name,id,component] of [['shell.overlay','compact-pins',Pins],['shell.overlay','compact-branch-note',BranchNote],['conversation.composer.dock','compact-task-controls',Dock],['settings.section','compact-workbench',Settings],['settings.section.icon','compact-workbench',()=>icon('IconSettingsOutlineRegular','M2 4h12M2 8h12M2 12h12')]])ctx.slots.inject(name,()=>ctx.slots.register({name,id,order:name==='settings.section'?690:10,label:'界面增强'},component));}};
 }});
